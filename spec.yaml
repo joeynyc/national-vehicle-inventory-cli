@@ -1,174 +1,264 @@
 openapi: 3.0.3
 info:
-  title: MarketCheck Vehicle Inventory API
+  title: Auto.dev Vehicle Listings API
   version: 0.1.0
   description: >
-    Narrow OpenAPI seed for the National Vehicle Inventory CLI. This spec focuses
-    on active vehicle inventory search, the first production workflow for the
-    CLI. It is intentionally scoped so CLI Printing Press generates the commands
-    that matter for dealer inventory intelligence instead of unrelated
-    MarketCheck batch products.
+    OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev
+    Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage,
+    dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month,
+    20 results/page on Starter). Auth is a Bearer token in the Authorization
+    header. This spec is scoped to active listing search and single-VIN lookup,
+    the first production workflow for the CLI.
 servers:
-  - url: https://api.marketcheck.com
+  - url: https://api.auto.dev
 security:
-  - ApiKeyQuery: []
+  - BearerAuth: []
 paths:
-  /v2/search/car/active:
+  /listings:
     get:
-      operationId: searchActiveCarInventory
-      summary: Search active car inventory
-      description: Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters.
+      operationId: searchVehicleListings
+      summary: Search vehicle listings
+      description: >
+        Search active dealer vehicle listings by location, vehicle attributes,
+        price, mileage, and condition. On the free Starter plan the API caps
+        page size at 20 even if a larger limit is requested.
       tags:
-        - Inventory
+        - Listings
       parameters:
-        - $ref: "#/components/parameters/ApiKey"
         - name: zip
           in: query
           schema:
             type: string
-          description: ZIP code used as the search center.
+          description: 5-digit ZIP code used as the search center.
           example: "07030"
-        - name: radius
+        - name: distance
           in: query
           schema:
             type: integer
             minimum: 1
-            maximum: 500
+            default: 50
           description: Radius in miles from the ZIP code.
           example: 100
-        - name: state
+        - name: vehicle.make
           in: query
           schema:
             type: string
-            minLength: 2
-            maxLength: 2
-          description: Dealer state abbreviation.
-          example: NJ
-        - name: make
-          in: query
-          schema:
-            type: string
-          description: Vehicle make.
+          description: Vehicle make display name. Comma-separate for multiple (e.g. Ford,Toyota).
           example: Chevrolet
-        - name: model
+        - name: vehicle.model
           in: query
           schema:
             type: string
-          description: Vehicle model.
+          description: Vehicle model. Comma-separate for multiple.
           example: Tahoe
-        - name: trim
+        - name: vehicle.trim
           in: query
           schema:
             type: string
-          description: Vehicle trim.
+          description: Vehicle trim. Comma-separate for multiple.
           example: Z71
-        - name: year
+        - name: vehicle.year
           in: query
           schema:
-            type: integer
-            minimum: 1886
-          description: Model year.
-          example: 2024
-        - name: price_range
+            type: string
+          description: Single model year (2024) or dash range (2020-2023).
+          example: "2024"
+        - name: vehicle.bodyStyle
+          in: query
+          schema:
+            type: string
+          description: Body style. Comma-separate for multiple (e.g. SUV,Truck).
+          example: SUV
+        - name: vehicle.fuel
+          in: query
+          schema:
+            type: string
+          description: Fuel type (Gasoline, Electric, Hybrid, Plug-In Hybrid, Diesel). Comma-separate for multiple.
+          example: Gasoline
+        - name: retailListing.price
           in: query
           schema:
             type: string
             pattern: "^[0-9]*-[0-9]*$"
-          description: Price range in min-max format.
+          description: Price range in min-max format (whole dollars). Omit a bound for an open range.
           example: "50000-75000"
-        - name: miles_range
+        - name: retailListing.miles
           in: query
           schema:
             type: string
             pattern: "^[0-9]*-[0-9]*$"
           description: Mileage range in min-max format.
           example: "0-5000"
-        - name: car_type
+        - name: retailListing.used
+          in: query
+          schema:
+            type: boolean
+          description: true for used inventory, false for new.
+          example: true
+        - name: retailListing.cpo
+          in: query
+          schema:
+            type: boolean
+          description: Restrict to Certified Pre-Owned listings.
+        - name: retailListing.state
           in: query
           schema:
             type: string
-            enum:
-              - new
-              - used
-              - certified
-              - unknown
-          description: Inventory condition.
-          example: new
-        - name: rows
+            minLength: 2
+            maxLength: 2
+          description: Two-letter dealer state code.
+          example: NJ
+        - name: sort
+          in: query
+          schema:
+            type: string
+            default: updatedAt.desc
+          description: Sort order, dot notation (price.asc, miles.desc, year.asc, createdAt.desc, updatedAt.desc).
+          example: price.asc
+        - name: includes
+          in: query
+          schema:
+            type: string
+          description: Add server-computed extras. "total" adds a top-level total count; "facets" adds facet data.
+          example: total
+        - name: includeUnpriced
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Include listings that have no price.
+        - name: page
           in: query
           schema:
             type: integer
             minimum: 1
-            maximum: 50
-            default: 25
-          description: Number of listings to return. MarketCheck active inventory search caps requests at 50 rows.
+            default: 1
+          description: 1-based page number.
+          example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 20
+          description: Results per page. Starter plan caps this at 20 regardless of requested value.
+          example: 20
       responses:
         "200":
-          description: Active inventory search response.
+          description: Vehicle listing search response.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/InventorySearchResponse"
+                $ref: "#/components/schemas/ListingSearchResponse"
         "401":
           description: Invalid or missing API key.
-        "403":
-          description: API key lacks access to this resource.
         "429":
-          description: Rate limit or quota exceeded.
+          description: Rate limit or monthly quota exceeded.
+  /listings/{vin}:
+    get:
+      operationId: getListingByVin
+      summary: Get a single listing by VIN
+      description: Fetch the active listing matching a specific 17-character VIN.
+      tags:
+        - Listings
+      parameters:
+        - name: vin
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 17
+            maxLength: 17
+          description: 17-character vehicle identification number.
+          example: 1GCUDEED0PZ000000
+      responses:
+        "200":
+          description: The matching listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "401":
+          description: Invalid or missing API key.
+        "404":
+          description: No listing found for the VIN.
 components:
   securitySchemes:
-    ApiKeyQuery:
-      type: apiKey
-      in: query
-      name: api_key
-  parameters:
-    ApiKey:
-      name: api_key
-      in: query
-      required: true
-      schema:
-        type: string
-      description: MarketCheck API key.
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: "Auto.dev API key sent as: Authorization: Bearer <key>."
   schemas:
-    InventorySearchResponse:
+    ListingSearchResponse:
       type: object
       properties:
-        num_found:
-          type: integer
-        listings:
+        data:
           type: array
           items:
             $ref: "#/components/schemas/Listing"
+        links:
+          $ref: "#/components/schemas/PageLinks"
+        total:
+          type: integer
+          description: Total matching listings. Present only when includes=total is requested.
+    PageLinks:
+      type: object
+      properties:
+        self:
+          type: string
+          format: uri
+        next:
+          type: string
+          format: uri
+          nullable: true
+        prev:
+          type: string
+          format: uri
+          nullable: true
+        first:
+          type: string
+          format: uri
+        last:
+          type: string
+          format: uri
     Listing:
       type: object
       required:
         - vin
       properties:
-        id:
+        "@id":
           type: string
         vin:
           type: string
-        stock_no:
-          type: string
-        price:
-          type: integer
-        miles:
-          type: integer
-        inventory_type:
-          type: string
-        last_seen_at_date:
+        location:
+          type: array
+          description: GeoJSON [longitude, latitude].
+          items:
+            type: number
+        createdAt:
           type: string
           format: date-time
-        vdp_url:
+        updatedAt:
           type: string
-          format: uri
-        build:
-          $ref: "#/components/schemas/Build"
-        dealer:
-          $ref: "#/components/schemas/Dealer"
-    Build:
+          format: date-time
+        vehicle:
+          $ref: "#/components/schemas/Vehicle"
+        retailListing:
+          $ref: "#/components/schemas/RetailListing"
+        wholesaleListing:
+          type: object
+          nullable: true
+        history:
+          type: object
+          nullable: true
+    Vehicle:
       type: object
       properties:
+        vin:
+          type: string
+        squishVin:
+          type: string
         year:
           type: integer
         make:
@@ -177,16 +267,41 @@ components:
           type: string
         trim:
           type: string
-        exterior_color:
+        drivetrain:
           type: string
-        interior_color:
+        engine:
           type: string
-    Dealer:
+        fuel:
+          type: string
+        transmission:
+          type: string
+        doors:
+          type: integer
+        seats:
+          type: integer
+        confidence:
+          type: number
+    RetailListing:
       type: object
       properties:
-        id:
+        vdp:
           type: string
-        name:
+          format: uri
+          description: Vehicle detail page URL on the dealer site.
+        price:
+          type: integer
+          description: Asking price in whole dollars.
+        miles:
+          type: integer
+          description: Odometer mileage.
+        used:
+          type: boolean
+        cpo:
+          type: boolean
+        carfaxUrl:
+          type: string
+          format: uri
+        dealer:
           type: string
         city:
           type: string
@@ -194,8 +309,8 @@ components:
           type: string
         zip:
           type: string
-        phone:
-          type: string
-        website:
+        primaryImage:
           type: string
           format: uri
+        photoCount:
+          type: integer

@@ -1,0 +1,316 @@
+openapi: 3.0.3
+info:
+  title: Auto.dev Vehicle Listings API
+  version: 0.1.0
+  description: >
+    OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev
+    Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage,
+    dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month,
+    20 results/page on Starter). Auth is a Bearer token in the Authorization
+    header. This spec is scoped to active listing search and single-VIN lookup,
+    the first production workflow for the CLI.
+servers:
+  - url: https://api.auto.dev
+security:
+  - BearerAuth: []
+paths:
+  /listings:
+    get:
+      operationId: searchVehicleListings
+      summary: Search vehicle listings
+      description: >
+        Search active dealer vehicle listings by location, vehicle attributes,
+        price, mileage, and condition. On the free Starter plan the API caps
+        page size at 20 even if a larger limit is requested.
+      tags:
+        - Listings
+      parameters:
+        - name: zip
+          in: query
+          schema:
+            type: string
+          description: 5-digit ZIP code used as the search center.
+          example: "07030"
+        - name: distance
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 50
+          description: Radius in miles from the ZIP code.
+          example: 100
+        - name: vehicle.make
+          in: query
+          schema:
+            type: string
+          description: Vehicle make display name. Comma-separate for multiple (e.g. Ford,Toyota).
+          example: Chevrolet
+        - name: vehicle.model
+          in: query
+          schema:
+            type: string
+          description: Vehicle model. Comma-separate for multiple.
+          example: Tahoe
+        - name: vehicle.trim
+          in: query
+          schema:
+            type: string
+          description: Vehicle trim. Comma-separate for multiple.
+          example: Z71
+        - name: vehicle.year
+          in: query
+          schema:
+            type: string
+          description: Single model year (2024) or dash range (2020-2023).
+          example: "2024"
+        - name: vehicle.bodyStyle
+          in: query
+          schema:
+            type: string
+          description: Body style. Comma-separate for multiple (e.g. SUV,Truck).
+          example: SUV
+        - name: vehicle.fuel
+          in: query
+          schema:
+            type: string
+          description: Fuel type (Gasoline, Electric, Hybrid, Plug-In Hybrid, Diesel). Comma-separate for multiple.
+          example: Gasoline
+        - name: retailListing.price
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9]*-[0-9]*$"
+          description: Price range in min-max format (whole dollars). Omit a bound for an open range.
+          example: "50000-75000"
+        - name: retailListing.miles
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9]*-[0-9]*$"
+          description: Mileage range in min-max format.
+          example: "0-5000"
+        - name: retailListing.used
+          in: query
+          schema:
+            type: boolean
+          description: true for used inventory, false for new.
+          example: true
+        - name: retailListing.cpo
+          in: query
+          schema:
+            type: boolean
+          description: Restrict to Certified Pre-Owned listings.
+        - name: retailListing.state
+          in: query
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 2
+          description: Two-letter dealer state code.
+          example: NJ
+        - name: sort
+          in: query
+          schema:
+            type: string
+            default: updatedAt.desc
+          description: Sort order, dot notation (price.asc, miles.desc, year.asc, createdAt.desc, updatedAt.desc).
+          example: price.asc
+        - name: includes
+          in: query
+          schema:
+            type: string
+          description: Add server-computed extras. "total" adds a top-level total count; "facets" adds facet data.
+          example: total
+        - name: includeUnpriced
+          in: query
+          schema:
+            type: boolean
+            default: false
+          description: Include listings that have no price.
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          description: 1-based page number.
+          example: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 20
+          description: Results per page. Starter plan caps this at 20 regardless of requested value.
+          example: 20
+      responses:
+        "200":
+          description: Vehicle listing search response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListingSearchResponse"
+        "401":
+          description: Invalid or missing API key.
+        "429":
+          description: Rate limit or monthly quota exceeded.
+  /listings/{vin}:
+    get:
+      operationId: getListingByVin
+      summary: Get a single listing by VIN
+      description: Fetch the active listing matching a specific 17-character VIN.
+      tags:
+        - Listings
+      parameters:
+        - name: vin
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 17
+            maxLength: 17
+          description: 17-character vehicle identification number.
+          example: 1GCUDEED0PZ000000
+      responses:
+        "200":
+          description: The matching listing.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Listing"
+        "401":
+          description: Invalid or missing API key.
+        "404":
+          description: No listing found for the VIN.
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: "Auto.dev API key sent as: Authorization: Bearer <key>."
+  schemas:
+    ListingSearchResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+        links:
+          $ref: "#/components/schemas/PageLinks"
+        total:
+          type: integer
+          description: Total matching listings. Present only when includes=total is requested.
+    PageLinks:
+      type: object
+      properties:
+        self:
+          type: string
+          format: uri
+        next:
+          type: string
+          format: uri
+          nullable: true
+        prev:
+          type: string
+          format: uri
+          nullable: true
+        first:
+          type: string
+          format: uri
+        last:
+          type: string
+          format: uri
+    Listing:
+      type: object
+      required:
+        - vin
+      properties:
+        "@id":
+          type: string
+        vin:
+          type: string
+        location:
+          type: array
+          description: GeoJSON [longitude, latitude].
+          items:
+            type: number
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        vehicle:
+          $ref: "#/components/schemas/Vehicle"
+        retailListing:
+          $ref: "#/components/schemas/RetailListing"
+        wholesaleListing:
+          type: object
+          nullable: true
+        history:
+          type: object
+          nullable: true
+    Vehicle:
+      type: object
+      properties:
+        vin:
+          type: string
+        squishVin:
+          type: string
+        year:
+          type: integer
+        make:
+          type: string
+        model:
+          type: string
+        trim:
+          type: string
+        drivetrain:
+          type: string
+        engine:
+          type: string
+        fuel:
+          type: string
+        transmission:
+          type: string
+        doors:
+          type: integer
+        seats:
+          type: integer
+        confidence:
+          type: number
+    RetailListing:
+      type: object
+      properties:
+        vdp:
+          type: string
+          format: uri
+          description: Vehicle detail page URL on the dealer site.
+        price:
+          type: integer
+          description: Asking price in whole dollars.
+        miles:
+          type: integer
+          description: Odometer mileage.
+        used:
+          type: boolean
+        cpo:
+          type: boolean
+        carfaxUrl:
+          type: string
+          format: uri
+        dealer:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zip:
+          type: string
+        primaryImage:
+          type: string
+          format: uri
+        photoCount:
+          type: integer

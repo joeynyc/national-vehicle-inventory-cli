@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -27,7 +28,8 @@ type whichEntry struct {
 // `--help`; `which` exists to resolve a natural-language capability
 // query to one of the commands the skill says matter most.
 var whichIndex = []whichEntry{
-	{Command: "marketcheck-vehicle-inventory-search active-car-inventory", Description: "Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters.", Group: "marketcheck-vehicle-inventory-search"},
+	{Command: "listings get-by-vin", Description: "Fetch the active listing matching a specific 17-character VIN.", Group: "listings"},
+	{Command: "listings search-vehicle", Description: "Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free Starter plan the API caps page size at 20 even if a larger limit is requested.", Group: "listings"},
 }
 
 // whichMatch pairs an index entry with its ranking score for a query.
@@ -130,18 +132,15 @@ func newWhichCmd(flags *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "which [query]",
 		Short: "Find the command that implements a capability",
-		Annotations: map[string]string{
-			"pp:typed-exit-codes": "0,2",
-		},
 		Long: `which resolves a natural-language capability query (for example, "search messages" or "stale tickets") to the best matching command from this CLI's curated feature index.
 
 Exit codes:
   0  at least one match found
   2  no confident match - the query did not score against any indexed capability; fall back to '--help' or 'search' if this CLI has one`,
-		Example: `  marketcheck-inventory-pp-cli which "stale tickets"
-  marketcheck-inventory-pp-cli which "bottleneck"
-  marketcheck-inventory-pp-cli which --limit 1 "send message"
-  marketcheck-inventory-pp-cli which                                # list the full capability index`,
+		Example: `  autodev-inventory-pp-cli which "stale tickets"
+  autodev-inventory-pp-cli which "bottleneck"
+  autodev-inventory-pp-cli which --limit 1 "send message"
+  autodev-inventory-pp-cli which                                # list the full capability index`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(whichIndex) == 0 {
 				return usageErr(fmt.Errorf("this CLI has no curated capability index; run '--help' to see every command"))
@@ -155,15 +154,6 @@ Exit codes:
 			}
 
 			if len(matches) == 0 {
-				// Under --json, return an empty matches envelope at exit 0
-				// so agents can branch on `matches.length == 0` instead of
-				// parsing a usage error message. Non-JSON keeps the typed
-				// exit-2 path so terminal users see the help hint.
-				if flags.asJSON {
-					return printJSONFiltered(cmd.OutOrStdout(), map[string]any{
-						"matches": []whichMatch{},
-					}, flags)
-				}
 				return usageErr(fmt.Errorf("no match for %q; try '%s --help' for the full command list", query, cmd.Root().Name()))
 			}
 			return renderWhich(cmd, flags, matches)
@@ -194,15 +184,9 @@ func renderWhich(cmd *cobra.Command, flags *rootFlags, matches []whichMatch) err
 		asJSON = true
 	}
 	if asJSON {
-		// JSON envelope: {matches: [...]}. The wrap is critical:
-		// printJSONFiltered's --compact path uses compactListFields
-		// (allowlist) for top-level arrays, which would strip
-		// entry/score keys; routing through compactObjectFields
-		// (blocklist) via an object envelope preserves them.
-		if matches == nil {
-			matches = []whichMatch{}
-		}
-		return printJSONFiltered(w, map[string]any{"matches": matches}, flags)
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		return enc.Encode(matches)
 	}
 	fmt.Fprintf(w, "%-24s  %-8s  %s\n", "COMMAND", "SCORE", "DESCRIPTION")
 	for _, m := range matches {

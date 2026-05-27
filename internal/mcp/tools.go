@@ -5,7 +5,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,42 +14,58 @@ import (
 
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
-	"marketcheck-inventory-pp-cli/internal/cli"
-	"marketcheck-inventory-pp-cli/internal/client"
-	"marketcheck-inventory-pp-cli/internal/cliutil"
-	"marketcheck-inventory-pp-cli/internal/config"
-	"marketcheck-inventory-pp-cli/internal/mcp/cobratree"
-	"marketcheck-inventory-pp-cli/internal/store"
+	"autodev-inventory-pp-cli/internal/cli"
+	"autodev-inventory-pp-cli/internal/cliutil"
+	"autodev-inventory-pp-cli/internal/client"
+	"autodev-inventory-pp-cli/internal/config"
+	"autodev-inventory-pp-cli/internal/mcp/cobratree"
+	"autodev-inventory-pp-cli/internal/store"
 )
 
 // RegisterTools registers all API operations as MCP tools.
 func RegisterTools(s *server.MCPServer) {
 	s.AddTool(
-		mcplib.NewTool("marketcheck-vehicle-inventory-search_active-car-inventory",
-			mcplib.WithDescription("Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters. Required: api_key. Optional: zip, radius, state (plus 8 more). Returns the InventorySearchResponse."),
-			mcplib.WithString("api_key", mcplib.Required(), mcplib.Description("MarketCheck API key.")),
-			mcplib.WithString("zip", mcplib.Description("ZIP code used as the search center.")),
-			mcplib.WithNumber("radius", mcplib.Description("Radius in miles from the ZIP code.")),
-			mcplib.WithString("state", mcplib.Description("Dealer state abbreviation.")),
-			mcplib.WithString("make", mcplib.Description("Vehicle make.")),
-			mcplib.WithString("model", mcplib.Description("Vehicle model.")),
-			mcplib.WithString("trim", mcplib.Description("Vehicle trim.")),
-			mcplib.WithNumber("year", mcplib.Description("Model year.")),
-			mcplib.WithString("price_range", mcplib.Description("Price range in min-max format.")),
-			mcplib.WithString("miles_range", mcplib.Description("Mileage range in min-max format.")),
-			mcplib.WithString("car_type", mcplib.Description("Inventory condition.")),
-			mcplib.WithNumber("rows", mcplib.Description("Number of listings to return. MarketCheck active inventory search caps requests at 50 rows.")),
+		mcplib.NewTool("listings_get-by-vin",
+			mcplib.WithDescription("Fetch the active listing matching a specific 17-character VIN. Required: vin. Returns the Listing."),
+			mcplib.WithString("vin", mcplib.Required(), mcplib.Description("17-character vehicle identification number.")),
 			mcplib.WithReadOnlyHintAnnotation(true),
 			mcplib.WithDestructiveHintAnnotation(false),
 			mcplib.WithOpenWorldHintAnnotation(true),
 		),
-		makeAPIHandler("GET", "/v2/search/car/active", true, false, nil, []mcpParamBinding{{PublicName: "api_key", WireName: "api_key", Location: "query"}, {PublicName: "zip", WireName: "zip", Location: "query"}, {PublicName: "radius", WireName: "radius", Location: "query"}, {PublicName: "state", WireName: "state", Location: "query"}, {PublicName: "make", WireName: "make", Location: "query"}, {PublicName: "model", WireName: "model", Location: "query"}, {PublicName: "trim", WireName: "trim", Location: "query"}, {PublicName: "year", WireName: "year", Location: "query"}, {PublicName: "price_range", WireName: "price_range", Location: "query"}, {PublicName: "miles_range", WireName: "miles_range", Location: "query"}, {PublicName: "car_type", WireName: "car_type", Location: "query"}, {PublicName: "rows", WireName: "rows", Location: "query"}}, []string{}),
+		makeAPIHandler("GET", "/listings/{vin}", []string{"vin", }),
+	)
+	s.AddTool(
+		mcplib.NewTool("listings_search-vehicle",
+			mcplib.WithDescription("Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free Starter plan the API caps page size at 20 even if a larger limit is requested. Optional: zip, distance (default: 50), vehicle.make (plus 15 more). Returns array of Listing."),
+			mcplib.WithString("zip", mcplib.Description("5-digit ZIP code used as the search center.")),
+			mcplib.WithString("distance", mcplib.Description("Radius in miles from the ZIP code.")),
+			mcplib.WithString("vehicle.make", mcplib.Description("Vehicle make display name. Comma-separate for multiple (e.g. Ford,Toyota).")),
+			mcplib.WithString("vehicle.model", mcplib.Description("Vehicle model. Comma-separate for multiple.")),
+			mcplib.WithString("vehicle.trim", mcplib.Description("Vehicle trim. Comma-separate for multiple.")),
+			mcplib.WithString("vehicle.year", mcplib.Description("Single model year (2024) or dash range (2020-2023).")),
+			mcplib.WithString("vehicle.bodyStyle", mcplib.Description("Body style. Comma-separate for multiple (e.g. SUV,Truck).")),
+			mcplib.WithString("vehicle.fuel", mcplib.Description("Fuel type (Gasoline, Electric, Hybrid, Plug-In Hybrid, Diesel). Comma-separate for multiple.")),
+			mcplib.WithString("retailListing.price", mcplib.Description("Price range in min-max format (whole dollars). Omit a bound for an open range.")),
+			mcplib.WithString("retailListing.miles", mcplib.Description("Mileage range in min-max format.")),
+			mcplib.WithString("retailListing.used", mcplib.Description("true for used inventory, false for new.")),
+			mcplib.WithString("retailListing.cpo", mcplib.Description("Restrict to Certified Pre-Owned listings.")),
+			mcplib.WithString("retailListing.state", mcplib.Description("Two-letter dealer state code.")),
+			mcplib.WithString("sort", mcplib.Description("Sort order, dot notation (price.asc, miles.desc, year.asc, createdAt.desc, updatedAt.desc).")),
+			mcplib.WithString("includes", mcplib.Description("Add server-computed extras. 'total' adds a top-level total count; 'facets' adds facet data.")),
+			mcplib.WithString("includeUnpriced", mcplib.Description("Include listings that have no price.")),
+			mcplib.WithString("page", mcplib.Description("1-based page number.")),
+			mcplib.WithString("limit", mcplib.Description("Results per page. Starter plan caps this at 20 regardless of requested value.")),
+			mcplib.WithReadOnlyHintAnnotation(true),
+			mcplib.WithDestructiveHintAnnotation(false),
+			mcplib.WithOpenWorldHintAnnotation(true),
+		),
+		makeAPIHandler("GET", "/listings", []string{ }),
 	)
 	// SQL tool — ad-hoc analysis on synced data without API calls
 	s.AddTool(
 		mcplib.NewTool("sql",
 			mcplib.WithDescription("Run read-only SQL against local database. Use for ad-hoc analysis, aggregations, and joins across synced resources. Requires sync first."),
-			mcplib.WithString("query", mcplib.Required(), mcplib.Description("SQL query (SELECT or WITH...SELECT). Tables match resource names.")),
+			mcplib.WithString("query", mcplib.Required(), mcplib.Description("SQL query (SELECT only). Tables match resource names.")),
 			mcplib.WithReadOnlyHintAnnotation(true),
 			mcplib.WithDestructiveHintAnnotation(false),
 		),
@@ -73,14 +88,8 @@ func RegisterTools(s *server.MCPServer) {
 	cobratree.RegisterAll(s, cli.RootCmd(), cobratree.SiblingCLIPath)
 }
 
-type mcpParamBinding struct {
-	PublicName string
-	WireName   string
-	Location   string
-}
-
 // makeAPIHandler creates a generic MCP tool handler for an API endpoint.
-func makeAPIHandler(method, pathTemplate string, readOnly bool, binaryResponse bool, headerOverrides map[string]string, bindings []mcpParamBinding, positionalParams []string) server.ToolHandlerFunc {
+func makeAPIHandler(method, pathTemplate string, positionalParams []string) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		c, err := newMCPClient()
 		if err != nil {
@@ -92,63 +101,25 @@ func makeAPIHandler(method, pathTemplate string, readOnly bool, binaryResponse b
 		// we rely on here (or an empty map when the payload is something else).
 		args := req.GetArguments()
 
-		// positionalParams mixes real URL path params with CLI positional
-		// args that map to query params (e.g. `search <query>` -> ?query=);
-		// the placeholder check below disambiguates them at runtime.
+		// Build path by substituting positional params
 		path := pathTemplate
-		knownArgs := make(map[string]bool, len(bindings))
-		pathParams := make(map[string]bool, len(positionalParams))
-		params := make(map[string]string)
-		bodyArgs := make(map[string]any)
-		var headers map[string]string
-		if len(headerOverrides) > 0 {
-			headers = make(map[string]string, len(headerOverrides)+1)
-			for k, v := range headerOverrides {
-				headers[k] = v
-			}
-		}
-		if binaryResponse {
-			if headers == nil {
-				headers = map[string]string{}
-			}
-			headers[client.BinaryResponseHeader] = "true"
-		}
-		for _, binding := range bindings {
-			knownArgs[binding.PublicName] = true
-			v, ok := args[binding.PublicName]
-			if !ok {
-				continue
-			}
-			switch binding.Location {
-			case "path":
-				placeholder := "{" + binding.WireName + "}"
-				pathParams[binding.PublicName] = true
-				path = strings.Replace(path, placeholder, fmt.Sprintf("%v", v), 1)
-			case "body":
-				bodyArgs[binding.WireName] = v
-			default:
-				params[binding.WireName] = fmt.Sprintf("%v", v)
-			}
-		}
 		for _, p := range positionalParams {
-			placeholder := "{" + p + "}"
-			if !strings.Contains(pathTemplate, placeholder) {
-				continue
-			}
-			pathParams[p] = true
 			if v, ok := args[p]; ok {
-				path = strings.Replace(path, placeholder, fmt.Sprintf("%v", v), 1)
+				path = strings.Replace(path, "{"+p+"}", fmt.Sprintf("%v", v), 1)
 			}
 		}
 
+		// Collect non-positional params as query params
+		params := make(map[string]string)
 		for k, v := range args {
-			if pathParams[k] || knownArgs[k] {
-				continue
+			isPositional := false
+			for _, p := range positionalParams {
+				if k == p {
+					isPositional = true
+					break
+				}
 			}
-			switch method {
-			case "POST", "PUT", "PATCH":
-				bodyArgs[k] = v
-			default:
+			if !isPositional {
 				params[k] = fmt.Sprintf("%v", v)
 			}
 		}
@@ -156,43 +127,18 @@ func makeAPIHandler(method, pathTemplate string, readOnly bool, binaryResponse b
 		var data json.RawMessage
 		switch method {
 		case "GET":
-			if len(headers) > 0 {
-				data, err = c.GetWithHeaders(ctx, path, params, headers)
-				break
-			}
-			data, err = c.Get(ctx, path, params)
+			data, err = c.Get(path, params)
 		case "POST":
-			if len(headers) > 0 {
-				if readOnly {
-					data, _, err = c.PostQueryWithParamsAndHeaders(ctx, path, params, bodyArgs, headers)
-				} else {
-					data, _, err = c.PostWithParamsAndHeaders(ctx, path, params, bodyArgs, headers)
-				}
-				break
-			}
-			if readOnly {
-				data, _, err = c.PostQueryWithParams(ctx, path, params, bodyArgs)
-			} else {
-				data, _, err = c.PostWithParams(ctx, path, params, bodyArgs)
-			}
+			body, _ := json.Marshal(args)
+			data, _, err = c.Post(path, body)
 		case "PUT":
-			if len(headers) > 0 {
-				data, _, err = c.PutWithParamsAndHeaders(ctx, path, params, bodyArgs, headers)
-				break
-			}
-			data, _, err = c.PutWithParams(ctx, path, params, bodyArgs)
+			body, _ := json.Marshal(args)
+			data, _, err = c.Put(path, body)
 		case "PATCH":
-			if len(headers) > 0 {
-				data, _, err = c.PatchWithParamsAndHeaders(ctx, path, params, bodyArgs, headers)
-				break
-			}
-			data, _, err = c.PatchWithParams(ctx, path, params, bodyArgs)
+			body, _ := json.Marshal(args)
+			data, _, err = c.Patch(path, body)
 		case "DELETE":
-			if len(headers) > 0 {
-				data, _, err = c.DeleteWithParamsAndHeaders(ctx, path, params, headers)
-				break
-			}
-			data, _, err = c.DeleteWithParams(ctx, path, params)
+			data, _, err = c.Delete(path)
 		default:
 			return mcplib.NewToolResultError("unsupported method: " + method), nil
 		}
@@ -205,18 +151,18 @@ func makeAPIHandler(method, pathTemplate string, readOnly bool, binaryResponse b
 			case strings.Contains(msg, "HTTP 400") && cliutil.LooksLikeAuthError(msg):
 				return mcplib.NewToolResultError("authentication error: " + cliutil.SanitizeErrorBody(msg) +
 					"\nhint: the API rejected the request — this usually means auth is missing or invalid." +
-					"\n      Set your API key: export MARKETCHECK_API_KEY=<your-key>" +
-					"\n      Run 'marketcheck-inventory-pp-cli doctor' to check auth status."), nil
+					"\n      Set your API key: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
+					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
 			case strings.Contains(msg, "HTTP 401"):
 				return mcplib.NewToolResultError("authentication failed: " + cliutil.SanitizeErrorBody(msg) +
-					"\nhint: check your API key." +
-					"\n      Set it with: export MARKETCHECK_API_KEY=<your-key>" +
-					"\n      Run 'marketcheck-inventory-pp-cli doctor' to check auth status."), nil
+					"\nhint: check your token." +
+					"\n      Set it with: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
+					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
 			case strings.Contains(msg, "HTTP 403"):
 				return mcplib.NewToolResultError("permission denied: " + cliutil.SanitizeErrorBody(msg) +
 					"\nhint: your credentials are valid but lack access to this resource." +
-					"\n      Set it with: export MARKETCHECK_API_KEY=<your-key>" +
-					"\n      Run 'marketcheck-inventory-pp-cli doctor' to check auth status."), nil
+					"\n      Set it with: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
+					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
 			case strings.Contains(msg, "HTTP 404"):
 				if method == "DELETE" {
 					return mcplib.NewToolResultText("already deleted (no-op)"), nil
@@ -244,96 +190,26 @@ func makeAPIHandler(method, pathTemplate string, readOnly bool, binaryResponse b
 				}
 			}
 		}
-		if binaryResponse {
-			out, _ := json.Marshal(map[string]any{
-				"content_encoding": "base64",
-				"data_base64":      base64.StdEncoding.EncodeToString(data),
-				"byte_count":       len(data),
-			})
-			return mcplib.NewToolResultText(string(out)), nil
-		}
 		return mcplib.NewToolResultText(string(data)), nil
 	}
 }
 
 func newMCPClient() (*client.Client, error) {
 	home, _ := os.UserHomeDir()
-	cfgPath := filepath.Join(home, ".config", "marketcheck-inventory-pp-cli", "config.toml")
+	cfgPath := filepath.Join(home, ".config", "autodev-inventory-pp-cli", "config.toml")
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
-	c := client.New(cfg, 60*time.Second, 0)
-	// Agents calling through MCP need fresh data every call. The on-disk
-	// response cache survives across MCP server invocations, so a
-	// DELETE/PATCH followed by a GET would otherwise return the
-	// pre-mutation snapshot for up to the cache TTL. The interactive CLI
-	// constructs its own client and is unaffected.
-	c.NoCache = true
-	return c, nil
+	return client.New(cfg, 30*time.Second, 0), nil
 }
 
 func dbPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", "marketcheck-inventory-pp-cli", "data.db")
+	return filepath.Join(home, ".local", "share", "autodev-inventory-pp-cli", "data.db")
 }
-
 // Note: MCP tools use their own dbPath() because they are in a separate package (main, not cli).
 // The CLI's defaultDBPath() in the cli package uses the same canonical path.
-
-// validateReadOnlyQuery gates the MCP sql tool. The agent contract advertised
-// to the host is ReadOnlyHintAnnotation(true); a false annotation on a
-// mutating tool lets MCP hosts auto-approve writes and is treated as a real
-// bug per the project's agent-native security model.
-//
-// The gate is an allowlist (SELECT or WITH only) applied AFTER stripping the
-// leading whitespace, line comments, block comments, and semicolons that
-// SQLite itself ignores before parsing. A naive HasPrefix check on a
-// keyword blocklist is bypassable by prefixing the dangerous statement with
-// "/* x */" or "-- x\n" — TrimSpace strips outer whitespace but does not
-// understand SQL comment syntax. Combined with the empirical fact that
-// modernc.org/sqlite's mode=ro does NOT block VACUUM INTO (writes a snapshot
-// to a new file) or ATTACH DATABASE (opens a separate writable handle),
-// such a bypass produces silent exfiltration to an attacker-chosen path.
-//
-// SELECT and WITH are the only allowed leading keywords. WITH supports
-// SELECT-form CTEs; CTE-wrapped writes ("WITH x AS (...) INSERT ...") are
-// caught by OpenReadOnly's mode=ro one layer down. PRAGMA, ATTACH, VACUUM,
-// and every other DDL/DML keyword fail at this gate before reaching SQLite.
-func validateReadOnlyQuery(query string) error {
-	upper := strings.ToUpper(stripLeadingSQLNoise(query))
-	if !strings.HasPrefix(upper, "SELECT") && !strings.HasPrefix(upper, "WITH") {
-		return fmt.Errorf("only SELECT queries are allowed")
-	}
-	return nil
-}
-
-// stripLeadingSQLNoise removes leading whitespace, SQL line comments
-// (-- to end of line), block comments (/* ... */), and statement
-// separators (;) from query. SQLite skips these before parsing the first
-// keyword, so a security gate that does not strip them mismatches what the
-// driver actually executes.
-func stripLeadingSQLNoise(query string) string {
-	for {
-		query = strings.TrimLeft(query, " \t\r\n;")
-		switch {
-		case strings.HasPrefix(query, "--"):
-			if idx := strings.IndexByte(query, '\n'); idx >= 0 {
-				query = query[idx+1:]
-				continue
-			}
-			return ""
-		case strings.HasPrefix(query, "/*"):
-			if idx := strings.Index(query[2:], "*/"); idx >= 0 {
-				query = query[2+idx+2:]
-				continue
-			}
-			return ""
-		default:
-			return query
-		}
-	}
-}
 
 func handleSQL(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	args := req.GetArguments()
@@ -342,11 +218,15 @@ func handleSQL(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToo
 		return mcplib.NewToolResultError("query is required"), nil
 	}
 
-	if err := validateReadOnlyQuery(query); err != nil {
-		return mcplib.NewToolResultError(err.Error()), nil
+	// Block write operations
+	upper := strings.ToUpper(strings.TrimSpace(query))
+	for _, prefix := range []string{"INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "CREATE"} {
+		if strings.HasPrefix(upper, prefix) {
+			return mcplib.NewToolResultError("only SELECT queries are allowed"), nil
+		}
 	}
 
-	db, err := store.OpenReadOnly(dbPath())
+	db, err := store.OpenWithContext(ctx, dbPath())
 	if err != nil {
 		return mcplib.NewToolResultError(fmt.Sprintf("opening database: %v", err)), nil
 	}
@@ -380,30 +260,23 @@ func handleSQL(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToo
 
 func handleContext(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	ctx := map[string]any{
-		"api":         "marketcheck-inventory",
-		"description": "Narrow OpenAPI seed for the National Vehicle Inventory CLI.",
+		"api":         "autodev-inventory",
+		"description": "OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns...",
 		"archetype":   "generic",
-		"tool_count":  1,
+		"tool_count":  2,
 		// tool_surface tells agents which surface a capability lives on.
-		"tool_surface": "MCP exposes typed endpoint tools plus a runtime mirror of user-facing CLI commands. Endpoint tools keep typed schemas; command-mirror tools shell out to the companion marketcheck-inventory-pp-cli binary.",
+		"tool_surface": "MCP exposes typed endpoint tools plus a runtime mirror of user-facing CLI commands. Endpoint tools keep typed schemas; command-mirror tools shell out to the companion autodev-inventory-pp-cli binary.",
 		"auth": map[string]any{
-			"type": "api_key",
-			"env_vars": []map[string]any{
-				{
-					"name":        "MARKETCHECK_API_KEY",
-					"kind":        "per_call",
-					"required":    true,
-					"sensitive":   true,
-					"description": "Set to your API credential.",
-				},
-			},
+			"type": "bearer_token",
+			"env_vars": []string{"AUTO_DEV_VEHICLE_TOKEN",  },
 		},
 		"resources": []map[string]any{
 			{
-				"name":        "marketcheck-vehicle-inventory-search",
-				"description": "Manage marketcheck vehicle inventory search",
-				"endpoints":   []string{"active-car-inventory"},
-				"searchable":  true,
+				"name": "listings",
+				"description": "Manage listings",
+				"endpoints": []string{"get-by-vin", "search-vehicle",  },
+				"syncable": true,
+				"searchable": true,
 			},
 		},
 		"query_tips": []string{

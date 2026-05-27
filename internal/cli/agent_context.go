@@ -14,21 +14,21 @@ import (
 
 // agentContextSchemaVersion is bumped on any breaking change to the JSON
 // shape emitted by `agent-context`. Agents should check this before
-// parsing. Shape at v3 adds kind-aware auth env var metadata.
-const agentContextSchemaVersion = "3"
+// parsing. Shape at v2 adds optional browser-sniff discovery context.
+const agentContextSchemaVersion = "2"
 
 // agentContext is the structured description of this CLI consumed by AI
 // agents. Inspired by Cloudflare's /cdn-cgi/explorer/api runtime endpoint
 // (2026-04-13 Wrangler post): agents can introspect the live CLI without
 // parsing --help or reading source.
 type agentContext struct {
-	SchemaVersion              string                 `json:"schema_version"`
-	CLI                        agentContextCLI        `json:"cli"`
-	Auth                       agentContextAuth       `json:"auth"`
-	Discovery                  *agentContextDiscovery `json:"discovery,omitempty"`
-	Commands                   []agentContextCommand  `json:"commands"`
-	AvailableProfiles          []string               `json:"available_profiles"`
-	FeedbackEndpointConfigured bool                   `json:"feedback_endpoint_configured"`
+	SchemaVersion               string                `json:"schema_version"`
+	CLI                         agentContextCLI       `json:"cli"`
+	Auth                        agentContextAuth      `json:"auth"`
+	Discovery                   *agentContextDiscovery `json:"discovery,omitempty"`
+	Commands                    []agentContextCommand `json:"commands"`
+	AvailableProfiles           []string              `json:"available_profiles"`
+	FeedbackEndpointConfigured  bool                  `json:"feedback_endpoint_configured"`
 }
 
 type agentContextCLI struct {
@@ -38,16 +38,8 @@ type agentContextCLI struct {
 }
 
 type agentContextAuth struct {
-	Mode    string                   `json:"mode"`
-	EnvVars []agentContextAuthEnvVar `json:"env_vars"`
-}
-
-type agentContextAuthEnvVar struct {
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Required    bool   `json:"required"`
-	Sensitive   bool   `json:"sensitive"`
-	Description string `json:"description,omitempty"`
+	Mode    string   `json:"mode"`
+	EnvVars []string `json:"env_vars"`
 }
 
 type agentContextDiscovery struct {
@@ -68,7 +60,6 @@ type agentContextCommand struct {
 	Name        string                `json:"name"`
 	Use         string                `json:"use,omitempty"`
 	Short       string                `json:"short,omitempty"`
-	Annotations map[string]string     `json:"annotations,omitempty"`
 	Flags       []agentContextFlag    `json:"flags,omitempty"`
 	Subcommands []agentContextCommand `json:"subcommands,omitempty"`
 }
@@ -103,16 +94,10 @@ reading source. Schema is versioned via schema_version.`,
 }
 
 func buildAgentContext(rootCmd *cobra.Command) agentContext {
-	envVars := []agentContextAuthEnvVar{
-		{
-			Name:        "MARKETCHECK_API_KEY",
-			Kind:        "per_call",
-			Required:    true,
-			Sensitive:   true,
-			Description: "Set to your API credential.",
-		},
+	envVars := []string{
+		"AUTO_DEV_VEHICLE_TOKEN",
 	}
-	authMode := "api_key"
+	authMode := "bearer_token"
 	if authMode == "" {
 		authMode = "none"
 	}
@@ -123,8 +108,8 @@ func buildAgentContext(rootCmd *cobra.Command) agentContext {
 	return agentContext{
 		SchemaVersion: agentContextSchemaVersion,
 		CLI: agentContextCLI{
-			Name:        "marketcheck-inventory-pp-cli",
-			Description: "Narrow OpenAPI seed for the National Vehicle Inventory CLI.",
+			Name:        "autodev-inventory-pp-cli",
+			Description: "OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns...",
 			Version:     rootCmd.Version,
 		},
 		Auth: agentContextAuth{
@@ -143,39 +128,23 @@ func buildAgentDiscoveryContext() *agentContextDiscovery {
 }
 
 // collectAgentCommands walks the cobra tree from the given command and
-// returns its direct children (skipping the agent-context command itself
-// to avoid self-reference). Each child is recursed into if it has
-// subcommands. Flags are captured via VisitAll. Output is sorted by
-// command name for stable diffs across regenerations.
-//
-// Cobra's Hidden flag suppresses listing in --help but does not gate
-// agent discovery. Raw resource parents are Hidden so --help stays
-// curated and the `api` browser populates; the agent-context surface
-// must still enumerate them and their endpoints so agents can call any
-// action a CLI user could.
+// returns its direct children (skipping hidden commands and the
+// agent-context command itself to avoid self-reference). Each child is
+// recursed into if it has subcommands. Flags are captured via VisitAll.
+// Output is sorted by command name for stable diffs across regenerations.
 func collectAgentCommands(c *cobra.Command) []agentContextCommand {
 	children := c.Commands()
 	sort.Slice(children, func(i, j int) bool { return children[i].Name() < children[j].Name() })
 
 	out := make([]agentContextCommand, 0, len(children))
 	for _, sub := range children {
-		if sub.Name() == "agent-context" {
+		if sub.Hidden || sub.Name() == "agent-context" {
 			continue
 		}
 		entry := agentContextCommand{
 			Name:  sub.Name(),
 			Use:   sub.Use,
 			Short: sub.Short,
-		}
-		// Surface Cobra annotations (e.g., pp:endpoint, mcp:read-only) so
-		// agents and the live-dogfood classifier can detect destructive-at-auth
-		// endpoints without parsing source. Empty maps are stripped via
-		// omitempty in the struct tag.
-		if len(sub.Annotations) > 0 {
-			entry.Annotations = make(map[string]string, len(sub.Annotations))
-			for k, v := range sub.Annotations {
-				entry.Annotations[k] = v
-			}
 		}
 		sub.Flags().VisitAll(func(f *pflag.Flag) {
 			entry.Flags = append(entry.Flags, agentContextFlag{

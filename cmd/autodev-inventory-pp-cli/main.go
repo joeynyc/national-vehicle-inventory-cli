@@ -4,13 +4,15 @@
 package main
 
 import (
+	"fmt"
 	"os"
 
-	"marketcheck-inventory-pp-cli/internal/cli"
+	"autodev-inventory-pp-cli/internal/cli"
 )
 
 func main() {
 	if err := cli.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, err.Error())
 		os.Exit(cli.ExitCode(err))
 	}
 }

@@ -5,6 +5,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,36 +13,31 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"autodev-inventory-pp-cli/internal/client"
+	"autodev-inventory-pp-cli/internal/config"
 	"github.com/spf13/cobra"
-	"marketcheck-inventory-pp-cli/internal/client"
-	"marketcheck-inventory-pp-cli/internal/config"
 )
 
 var version = "1.0.0"
 
 type rootFlags struct {
-	asJSON        bool
-	compact       bool
-	csv           bool
-	plain         bool
-	quiet         bool
-	dryRun        bool
-	noCache       bool
-	refresh       bool
-	offline       bool
-	noInput       bool
-	idempotent    bool
-	yes           bool
-	agent         bool
-	maxLiveCalls  int
-	selectFields  string
-	configPath    string
-	profileName   string
-	deliverSpec   string
-	timeout       time.Duration
-	rateLimit     float64
-	maxAge        time.Duration
-	dataSource    string
+	asJSON       bool
+	compact      bool
+	csv          bool
+	plain        bool
+	quiet        bool
+	dryRun       bool
+	noCache      bool
+	noInput      bool
+	yes          bool
+	agent        bool
+	selectFields string
+	configPath   string
+	profileName  string
+	deliverSpec  string
+	timeout      time.Duration
+	rateLimit    float64
+	dataSource   string
 	freshnessMeta any
 
 	// deliverBuf captures command output when --deliver is set to a
@@ -69,14 +65,7 @@ func Execute() error {
 		if idx := strings.Index(msg, "unknown flag: "); idx >= 0 {
 			flagStr := strings.TrimSpace(msg[idx+len("unknown flag: "):])
 			if suggestion := suggestFlag(flagStr, rootCmd); suggestion != "" {
-				// Cobra already printed `Error: unknown flag: --foob` before
-				// returning; the wrap below attaches the hint to err.Error()
-				// for downstream consumers and exit-code classification, but
-				// would never reach stderr now that main.go no longer prints
-				// err. Emit the hint explicitly so the suggestion still
-				// shows up under Cobra's error line.
-				fmt.Fprintf(os.Stderr, "hint: did you mean --%s?\n", suggestion)
-				err = fmt.Errorf("%w\nhint: did you mean --%s?", err, suggestion)
+				return fmt.Errorf("%w\nhint: did you mean --%s?", err, suggestion)
 			}
 		}
 	}
@@ -86,71 +75,21 @@ func Execute() error {
 			return derr
 		}
 	}
-	if err != nil && isCobraUsageError(err) {
-		// Cobra/pflag pre-RunE errors (unknown flag, unknown command,
-		// missing required, etc.) never flow through usageErr() because
-		// they originate inside rootCmd.Execute() before any user RunE
-		// runs. Without this wrap, ExitCode() falls through to the
-		// default and emits 1 — clobbering the conventional code-2 for
-		// usage errors that the helpers.go contract already promises.
-		return usageErr(err)
-	}
 	return err
-}
-
-// isCobraUsageError reports whether err matches one of Cobra/pflag's
-// pre-RunE usage-error shapes. Detection is by message prefix to match
-// the same approach the unknown-flag hint path uses above; neither
-// Cobra nor pflag exports typed sentinels for these.
-//
-// Patterns are anchored to the literal punctuation Cobra and pflag
-// emit so an application's own RunE error that happens to contain the
-// substring "required flag" or "invalid argument" doesn't get
-// misclassified as a usage error.
-//
-// Patterns covered (Cobra v1.x + pflag v1.x as of 2026-05):
-//   - "unknown flag: --foo"                            (pflag)
-//   - "unknown shorthand flag: 'x' in -x"              (pflag)
-//   - "unknown command \"foo\" for ..."                (Cobra)
-//   - "required flag \"foo\" not set"                  (Cobra, single missing)
-//   - "required flag(s) \"foo\" not set"               (Cobra, multiple missing)
-//   - "flag needs an argument: --foo"                  (pflag, missing value)
-//   - "invalid argument \"x\" for \"--y\" flag: ..."   (pflag, parse failure)
-//
-// Cobra emits the singular form ("required flag") when exactly one
-// MarkFlagRequired flag is missing, and the plural form ("required
-// flag(s)") only when multiple are missing on the same command. Both
-// shapes must be anchored to avoid matching app-level errors that
-// happen to mention "required flag" as prose; the trailing space + quote
-// (`required flag "`) is the literal punctuation cobra emits.
-//
-// Returns false for nil err.
-func isCobraUsageError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	return strings.HasPrefix(msg, "unknown flag") ||
-		strings.HasPrefix(msg, "unknown shorthand flag") ||
-		strings.HasPrefix(msg, "unknown command") ||
-		strings.HasPrefix(msg, `required flag "`) ||
-		strings.HasPrefix(msg, `required flag(s) "`) ||
-		strings.HasPrefix(msg, "flag needs an argument:") ||
-		strings.HasPrefix(msg, `invalid argument "`)
 }
 
 func newRootCmd(flags *rootFlags) *cobra.Command {
 	rootCmd := &cobra.Command{
-		Use:   "marketcheck-inventory-pp-cli",
-		Short: "Manage marketcheck-inventory resources via the marketcheck-inventory API",
-		Long: `Manage marketcheck-inventory resources via the marketcheck-inventory API.
+		Use:   "autodev-inventory-pp-cli",
+		Short: "Manage autodev-inventory resources via the autodev-inventory API",
+		Long: `Manage autodev-inventory resources via the autodev-inventory API.
 
 Add --agent to any command for JSON output + non-interactive mode.
-Run 'marketcheck-inventory-pp-cli doctor' to verify auth and connectivity.`,
+Run 'autodev-inventory-pp-cli doctor' to verify auth and connectivity.`,
 		SilenceUsage: true,
 		Version:      version,
 	}
-	rootCmd.SetVersionTemplate("marketcheck-inventory-pp-cli {{ .Version }}\n")
+	rootCmd.SetVersionTemplate("autodev-inventory-pp-cli {{ .Version }}\n")
 
 	rootCmd.PersistentFlags().BoolVar(&flags.asJSON, "json", false, "Output as JSON")
 	rootCmd.PersistentFlags().BoolVar(&flags.compact, "compact", false, "Return only key fields (id, name, status, timestamps) for minimal token usage")
@@ -158,24 +97,19 @@ Run 'marketcheck-inventory-pp-cli doctor' to verify auth and connectivity.`,
 	rootCmd.PersistentFlags().BoolVar(&flags.plain, "plain", false, "Output as plain tab-separated text")
 	rootCmd.PersistentFlags().BoolVar(&flags.quiet, "quiet", false, "Bare output, one value per line")
 	rootCmd.PersistentFlags().StringVar(&flags.configPath, "config", "", "Config file path")
-	rootCmd.PersistentFlags().DurationVar(&flags.timeout, "timeout", 60*time.Second, "Request timeout")
+	rootCmd.PersistentFlags().DurationVar(&flags.timeout, "timeout", 30*time.Second, "Request timeout")
 	rootCmd.PersistentFlags().BoolVar(&flags.dryRun, "dry-run", false, "Show request without sending")
 	rootCmd.PersistentFlags().BoolVar(&flags.noCache, "no-cache", false, "Bypass response cache")
-	rootCmd.PersistentFlags().BoolVar(&flags.refresh, "refresh", false, "Force a live API read and refresh local caches")
-	rootCmd.PersistentFlags().BoolVar(&flags.offline, "offline", false, "Read only from local cached data; never call the API")
 	rootCmd.PersistentFlags().BoolVar(&flags.noInput, "no-input", false, "Disable all interactive prompts (for CI/agents)")
-	rootCmd.PersistentFlags().BoolVar(&flags.idempotent, "idempotent", false, "Treat already-existing create results as a successful no-op")
 	rootCmd.PersistentFlags().StringVar(&flags.selectFields, "select", "", "Comma-separated fields to include in output (e.g. --select id,name,status)")
 	rootCmd.PersistentFlags().BoolVar(&flags.yes, "yes", false, "Skip confirmation prompts (for agents and scripts)")
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false, "Disable colored output")
 	rootCmd.PersistentFlags().BoolVar(&humanFriendly, "human-friendly", false, "Enable colored output and rich formatting")
 	rootCmd.PersistentFlags().BoolVar(&flags.agent, "agent", false, "Set all agent-friendly defaults (--json --compact --no-input --no-color --yes)")
 	rootCmd.PersistentFlags().StringVar(&flags.dataSource, "data-source", "auto", "Data source for read commands: auto (live with local fallback), live (API only), local (synced data only)")
-	rootCmd.PersistentFlags().DurationVar(&flags.maxAge, "max-age", 30*time.Minute, "Maximum acceptable age of local-store data before a stderr hint suggests sync; 0 disables")
-	rootCmd.PersistentFlags().StringVar(&flags.profileName, "profile", "", "Apply values from a saved profile (see 'marketcheck-inventory-pp-cli profile list')")
+	rootCmd.PersistentFlags().StringVar(&flags.profileName, "profile", "", "Apply values from a saved profile (see 'autodev-inventory-pp-cli profile list')")
 	rootCmd.PersistentFlags().StringVar(&flags.deliverSpec, "deliver", "", "Route output to a sink: stdout (default), file:<path>, webhook:<url>")
 	rootCmd.PersistentFlags().Float64Var(&flags.rateLimit, "rate-limit", 0, "Max requests per second (0 to disable)")
-	rootCmd.PersistentFlags().IntVar(&flags.maxLiveCalls, "max-live-calls", -1, "Maximum live API calls allowed for this command (-1 unlimited, 0 blocks live calls)")
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if flags.deliverSpec != "" {
@@ -222,38 +156,28 @@ Run 'marketcheck-inventory-pp-cli doctor' to verify auth and connectivity.`,
 				noColor = true
 			}
 		}
-		if flags.refresh && flags.offline {
-			return fmt.Errorf("--refresh and --offline cannot be used together")
-		}
-		if flags.refresh {
-			flags.noCache = true
-			flags.dataSource = "live"
-		}
-		if flags.offline {
-			flags.dataSource = "local"
-		}
 		switch flags.dataSource {
 		case "auto", "live", "local":
 			// valid
 		default:
 			return fmt.Errorf("invalid --data-source value %q: must be auto, live, or local", flags.dataSource)
 		}
-		if flags.maxLiveCalls == 0 && !flags.dryRun && flags.dataSource != "local" && commandMayCallLiveAPI(cmd) {
-			return fmt.Errorf("live API call budget exhausted by --max-live-calls=0; use --offline, --dry-run, or raise --max-live-calls")
-		}
 		return nil
 	}
+	rootCmd.AddCommand(newListingsCmd(flags))
 	rootCmd.AddCommand(newDoctorCmd(flags))
 	rootCmd.AddCommand(newAuthCmd(flags))
 	rootCmd.AddCommand(newAgentContextCmd(rootCmd))
 	rootCmd.AddCommand(newProfileCmd(flags))
 	rootCmd.AddCommand(newFeedbackCmd(flags))
 	rootCmd.AddCommand(newWhichCmd(flags))
+	rootCmd.AddCommand(newExportCmd(flags))
 	rootCmd.AddCommand(newImportCmd(flags))
 	rootCmd.AddCommand(newSyncCmd(flags))
+	rootCmd.AddCommand(newTailCmd(flags))
+	rootCmd.AddCommand(newAnalyticsCmd(flags))
 	rootCmd.AddCommand(newWorkflowCmd(flags))
-	rootCmd.AddCommand(newAPICmd(flags))
-	rootCmd.AddCommand(newMarketcheckVehicleInventorySearchPromotedCmd(flags))
+	// PATCH (domain-commands-autodev): hand-built transcendence commands.
 	rootCmd.AddCommand(newVinCmd(flags))
 	rootCmd.AddCommand(newDealersCmd(flags))
 	rootCmd.AddCommand(newHistoryCmd(flags))
@@ -261,18 +185,6 @@ Run 'marketcheck-inventory-pp-cli doctor' to verify auth and connectivity.`,
 	rootCmd.AddCommand(newVersionCliCmd())
 
 	return rootCmd
-}
-
-func commandMayCallLiveAPI(cmd *cobra.Command) bool {
-	for c := cmd; c != nil; c = c.Parent() {
-		if c.Name() == "find" || c.Name() == "marketcheck-vehicle-inventory-search" || c.Name() == "inventory-search" {
-			return true
-		}
-		if c.Name() == "run" && c.Parent() != nil && c.Parent().Name() == "watch" {
-			return true
-		}
-	}
-	return false
 }
 
 func ExitCode(err error) int {
@@ -295,7 +207,9 @@ func (f *rootFlags) newClient() (*client.Client, error) {
 }
 
 func (f *rootFlags) printJSON(w *cobra.Command, v any) error {
-	return printJSONFiltered(w.OutOrStdout(), v, f)
+	enc := json.NewEncoder(w.OutOrStdout())
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 
 func (f *rootFlags) printTable(w *cobra.Command, headers []string, rows [][]string) error {
@@ -329,7 +243,7 @@ func newVersionCliCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print version",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("%s %s\n", cmd.Root().Name(), version)
+			fmt.Printf("autodev-inventory-pp-cli %s\n", version)
 		},
 	}
 }

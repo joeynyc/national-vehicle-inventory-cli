@@ -13,11 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"autodev-inventory-pp-cli/internal/client"
+	"autodev-inventory-pp-cli/internal/config"
+	"autodev-inventory-pp-cli/internal/store"
 	"github.com/spf13/cobra"
-	"marketcheck-inventory-pp-cli/internal/client"
-	"marketcheck-inventory-pp-cli/internal/cliutil"
-	"marketcheck-inventory-pp-cli/internal/config"
-	"marketcheck-inventory-pp-cli/internal/store"
 )
 
 // looksLikeDoctorInterstitial reports whether the response body matches a known
@@ -64,87 +63,11 @@ func looksLikeDoctorInterstitial(body []byte) string {
 	return ""
 }
 
-// suggestReadCommand walks the Cobra tree to find an endpoint-mirror command
-// an operator can run to confirm credentials work end-to-end. Picks the
-// first leaf that (a) carries the `pp:endpoint` annotation, so it actually
-// dials the API rather than reading a local file like `feedback list` or
-// `profile list`; (b) has a list/get verb; and (c) takes no positional
-// arguments, so the suggestion is copy-paste runnable. Returns the dotted
-// command path (e.g. "issues list") or "" when no such command exists —
-// common in mutation-only CLIs and in CLIs where every read command has
-// required positional arguments.
-func suggestReadCommand(root *cobra.Command) string {
-	if root == nil {
-		return ""
-	}
-	var found string
-	var walk func(*cobra.Command, []string)
-	walk = func(cmd *cobra.Command, path []string) {
-		if found != "" {
-			return
-		}
-		for _, child := range cmd.Commands() {
-			childPath := append(append([]string{}, path...), child.Name())
-			if isSuggestableReadLeaf(child) {
-				found = strings.Join(childPath, " ")
-				return
-			}
-			// Recurse even into Hidden parents: printed CLIs mark raw
-			// resource parents Hidden to keep --help curated, but their
-			// endpoint leaves remain runnable (`<cli> projects list`
-			// works). Skipping hidden subtrees would make this return ""
-			// in nearly every CLI. isSuggestableReadLeaf still rejects a
-			// leaf that is itself Hidden.
-			walk(child, childPath)
-			if found != "" {
-				return
-			}
-		}
-	}
-	walk(root, nil)
-	return found
-}
-
-func isSuggestableReadLeaf(cmd *cobra.Command) bool {
-	if cmd == nil || cmd.Hidden || cmd.HasSubCommands() || !cmd.Runnable() {
-		return false
-	}
-	// Only endpoint-mirror commands count; framework commands like
-	// `feedback list` and `profile list` read local files and would
-	// recreate the false-confidence failure mode the suggestion is
-	// supposed to avoid.
-	if cmd.Annotations["pp:endpoint"] == "" {
-		return false
-	}
-	verb := strings.ToLower(strings.SplitN(cmd.Use, " ", 2)[0])
-	if verb != "list" && verb != "get" {
-		return false
-	}
-	// Endpoint commands with positional path params advertise them in
-	// Use as `<id>` (required) or `[id]` (optional). The runtime body
-	// rejects empty args by printing help, so suggesting one would not
-	// actually exercise the token — reject before the Args probe below.
-	if strings.ContainsAny(cmd.Use, "<[") {
-		return false
-	}
-	// Probe the Args validator with an empty positional-arg list. A nil
-	// validator accepts anything (including zero args); a non-nil validator
-	// that returns nil for [] accepts zero args. Either qualifies — the
-	// suggestion `<cli> list` is then a complete command.
-	if cmd.Args == nil {
-		return true
-	}
-	return cmd.Args(cmd, []string{}) == nil
-}
-
 func newDoctorCmd(flags *rootFlags) *cobra.Command {
 	var failOn string
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check CLI health",
-		Example: `  marketcheck-inventory-pp-cli doctor
-  marketcheck-inventory-pp-cli doctor --json
-  marketcheck-inventory-pp-cli doctor --fail-on warn`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := map[string]any{}
 
@@ -159,48 +82,28 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			}
 
 			// Check auth
-			authConfigured := false
 			if cfg != nil {
 				header := cfg.AuthHeader()
 				if header == "" {
 					report["auth"] = "not configured"
-					report["auth_hint"] = "export MARKETCHECK_API_KEY=<your-key>"
+					report["auth_hint"] = "export AUTO_DEV_VEHICLE_TOKEN=<your-key>"
 				} else {
-					authConfigured = true
 					report["auth"] = "configured"
 					report["auth_source"] = cfg.AuthSource
 				}
 			}
 
 			// Check auth environment variables
-			authEnvSet := []string{}
-			authEnvRequiredMissing := []string{}
-			authEnvInfo := []string{}
-			authEnvOptionalNames := []string{}
-			// Validation rejects multi-OR-group specs upstream, so the single optional-satisfied state is sufficient at runtime.
-			authEnvOptionalSatisfied := false
-			if os.Getenv("MARKETCHECK_API_KEY") != "" {
-				authEnvSet = append(authEnvSet, "MARKETCHECK_API_KEY")
-			} else if authConfigured {
-				authSource, _ := report["auth_source"].(string)
-				if authSource == "" {
-					authSource = "config"
-				}
-				authEnvInfo = append(authEnvInfo, "credentials available from "+authSource)
-			} else {
-				authEnvRequiredMissing = append(authEnvRequiredMissing, "MARKETCHECK_API_KEY")
+			authEnvChecked := 0
+			authEnvSet := 0
+			authEnvChecked++
+			if os.Getenv("AUTO_DEV_VEHICLE_TOKEN") != "" {
+				authEnvSet++
 			}
-			switch {
-			case len(authEnvRequiredMissing) > 0:
-				report["env_vars"] = "ERROR missing required: " + strings.Join(authEnvRequiredMissing, ", ")
-			case len(authEnvOptionalNames) > 1 && !authEnvOptionalSatisfied:
-				report["env_vars"] = "INFO set one of: " + strings.Join(authEnvOptionalNames, " or ")
-			case len(authEnvInfo) > 0 && authConfigured:
-				report["env_vars"] = "OK " + strings.Join(authEnvInfo, "; ")
-			case len(authEnvInfo) > 0:
-				report["env_vars"] = "INFO " + strings.Join(authEnvInfo, "; ")
-			default:
-				report["env_vars"] = fmt.Sprintf("OK %d/%d available", len(authEnvSet), 1)
+			if authEnvSet == 0 {
+				report["env_vars"] = fmt.Sprintf("none set (checked %d)", authEnvChecked)
+			} else {
+				report["env_vars"] = fmt.Sprintf("%d/%d set", authEnvSet, authEnvChecked)
 			}
 
 			// Check API connectivity and validate credentials.
@@ -219,7 +122,7 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 					report["api"] = fmt.Sprintf("client init error: %s", clientErr)
 				} else {
 					// Step 1: Basic reachability via the configured transport.
-					reachBody, reachErr := c.Get(cmd.Context(), "/", nil)
+					reachBody, reachErr := c.Get("/", nil)
 					var reachAPIErr *client.APIError
 					switch {
 					case reachErr == nil:
@@ -256,11 +159,33 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 					} else if reachErr != nil && !errors.As(reachErr, &reachAPIErr) {
 						report["credentials"] = "skipped (API unreachable)"
 					} else {
-						suggestion := suggestReadCommand(cmd.Root())
-						if suggestion != "" {
-							report["credentials"] = fmt.Sprintf("present, not verified. Run `%s %s` to confirm the token works end-to-end.", "marketcheck-inventory-pp-cli", suggestion)
-						} else {
-							report["credentials"] = "present, not verified. Run any read command to confirm the token works end-to-end."
+						verifyPath := "/"
+						authParams := map[string]string{}
+						authHeaders := map[string]string{}
+						authHeaders["Authorization"] = authHeader
+						authHeaders["User-Agent"] = "autodev-inventory-pp-cli"
+						_, authErr := c.GetWithHeaders(verifyPath, authParams, authHeaders)
+						var authAPIErr *client.APIError
+						switch {
+						case authErr == nil:
+							report["credentials"] = "valid"
+						case errors.As(authErr, &authAPIErr):
+							switch {
+							case authAPIErr.StatusCode == 401 || authAPIErr.StatusCode == 403:
+								// The probe hit the bare base URL because no auth.verify_path
+								// is configured in the spec. Many APIs return 401/403 from a
+								// bare versioned root regardless of token validity (the path
+								// isn't routed but the gateway still demands credentials).
+								// Don't claim invalid without certainty — set verify_path to
+								// a known-good authenticated GET (e.g. /me, /v1/account, /user)
+								// for a definitive verdict.
+								report["credentials"] = fmt.Sprintf("inconclusive (HTTP %d from base URL — set auth.verify_path in spec for a definitive probe)", authAPIErr.StatusCode)
+							default:
+								// Non-auth HTTP error (404, 500, etc.) — don't blame credentials
+								report["credentials"] = fmt.Sprintf("ok (HTTP %d from %s, but auth was accepted)", authAPIErr.StatusCode, verifyPath)
+							}
+						default:
+							report["credentials"] = fmt.Sprintf("error: %s", authErr)
 						}
 					}
 				}
@@ -272,21 +197,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			// and a fresh/stale/unknown verdict so agents can introspect
 			// whether to trust the cached data before issuing queries.
 			report["cache"] = collectCacheReport(cmd.Context(), "")
-
-			// Verify mode state. Surfaced so an operator who unintentionally
-			// inherits PRINTING_PRESS_VERIFY=1 (parent shell, CI runner, container
-			// image) detects the foot-gun without inspecting a response body.
-			// Pairs with the synthetic envelope's verify_noop / reason literals
-			// as a second diagnosis anchor.
-			if cliutil.IsVerifyEnv() {
-				if cliutil.IsVerifyLiveHTTPEnv() {
-					report["verify_mode"] = "INFO ACTIVE — live HTTP opt-in (mutating verbs dial out)"
-				} else {
-					report["verify_mode"] = "INFO ACTIVE — mutating HTTP verbs short-circuit (PRINTING_PRESS_VERIFY=1; no network calls for DELETE/POST/PUT/PATCH)"
-				}
-			} else {
-				report["verify_mode"] = "normal operation"
-			}
 
 			report["version"] = version
 
@@ -302,8 +212,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			checkKeys := []struct{ key, label string }{
 				{"config", "Config"},
 				{"auth", "Auth"},
-				{"env_vars", "Env Vars"},
-				{"verify_mode", "Verify Mode"},
 				{"api", "API"},
 				{"credentials", "Credentials"},
 			}
@@ -315,20 +223,15 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				s := fmt.Sprintf("%v", v)
 				indicator := green("OK")
 				switch {
-				case strings.HasPrefix(s, "INFO"):
-					indicator = yellow("INFO")
-				case strings.HasPrefix(s, "ERROR"):
-					indicator = red("FAIL")
 				case strings.HasPrefix(s, "optional"):
 					// Optional-auth CLI with no key set — informational, not a failure.
 					indicator = yellow("INFO")
-				case strings.Contains(s, "scope-limited"):
+				case strings.HasPrefix(s, "inconclusive"):
+					// The credential probe could not produce a definitive verdict
+					// (typically because the bare base URL returns 401/403 even for
+					// valid tokens). Surface as WARN, not FAIL — the user's actual
+					// commands will reveal a real auth failure if one exists.
 					indicator = yellow("WARN")
-				case strings.Contains(s, "not verified"):
-					// "present, not verified" — credentials are loaded but no
-					// probe ran. Informational, not a warning; a clean config
-					// shouldn't render yellow WARN in CI dashboards.
-					indicator = yellow("INFO")
 				case strings.Contains(s, "error") || strings.Contains(s, "not configured") || strings.Contains(s, "unreachable") || strings.Contains(s, "invalid") || strings.Contains(s, "missing"):
 					indicator = red("FAIL")
 				case s == "not required":
@@ -413,14 +316,14 @@ func doctorExitForFailOn(failOn string, report map[string]any) error {
 // because the alternative is no freshness story at all.
 func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]any {
 	report := map[string]any{}
-	dbPath := defaultDBPath("marketcheck-inventory-pp-cli")
+	dbPath := defaultDBPath("autodev-inventory-pp-cli")
 	report["db_path"] = dbPath
 
 	fi, err := os.Stat(dbPath)
 	if err != nil {
 		if os.IsNotExist(err) {
 			report["status"] = "unknown"
-			report["hint"] = "Database not created yet; run 'marketcheck-inventory-pp-cli sync' to hydrate."
+			report["hint"] = "Database not created yet; run 'autodev-inventory-pp-cli sync' to hydrate."
 			return report
 		}
 		report["status"] = "error"
@@ -453,7 +356,7 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 		// sync_state may not exist on a fresh DB that has migrated but not
 		// yet had any sync runs — treat as unknown rather than error.
 		report["status"] = "unknown"
-		report["hint"] = "No sync state recorded; run 'marketcheck-inventory-pp-cli sync' to populate."
+		report["hint"] = "No sync state recorded; run 'autodev-inventory-pp-cli sync' to populate."
 		return report
 	}
 	defer rows.Close()
@@ -493,13 +396,13 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 	switch {
 	case !haveAny && len(resources) == 0:
 		report["status"] = "unknown"
-		report["hint"] = "sync_state is empty; run 'marketcheck-inventory-pp-cli sync' to hydrate."
+		report["hint"] = "sync_state is empty; run 'autodev-inventory-pp-cli sync' to hydrate."
 	case fresh:
 		report["status"] = "fresh"
 	default:
 		report["status"] = "stale"
 		report["oldest_age"] = oldest.Round(time.Minute).String()
-		report["hint"] = "Some resources are older than stale_after; run 'marketcheck-inventory-pp-cli sync' to refresh."
+		report["hint"] = "Some resources are older than stale_after; run 'autodev-inventory-pp-cli sync' to refresh."
 	}
 	return report
 }

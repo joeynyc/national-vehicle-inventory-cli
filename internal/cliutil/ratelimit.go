@@ -47,15 +47,13 @@ func (l *AdaptiveLimiter) Wait() {
 	l.mu.Lock()
 	delay := time.Duration(float64(time.Second) / l.rate)
 	elapsed := time.Since(l.lastRequest)
-	var sleep time.Duration
-	if elapsed < delay {
-		sleep = delay - elapsed
-	}
-	l.lastRequest = time.Now().Add(sleep)
 	l.mu.Unlock()
-	if sleep > 0 {
-		time.Sleep(sleep)
+	if elapsed < delay {
+		time.Sleep(delay - elapsed)
 	}
+	l.mu.Lock()
+	l.lastRequest = time.Now()
+	l.mu.Unlock()
 }
 
 func (l *AdaptiveLimiter) OnSuccess() {
@@ -123,26 +121,25 @@ func (e *RateLimitError) Error() string {
 // or hostile upstream cannot pin a CLI for hours.
 const MaxRetryWait = 60 * time.Second
 
-const (
-	defaultRetryWait               = 5 * time.Second
-	unixEpochSecondsThreshold      = 1_000_000_000
-	unixEpochMillisecondsThreshold = 1_000_000_000_000
-)
-
 // RetryAfter parses an HTTP Retry-After header (RFC 7231: delta-seconds or
-// HTTP-date), plus common Unix epoch seconds/milliseconds variants emitted by
-// some APIs. Waits are capped at MaxRetryWait. Returns 5s when missing or
-// unparseable.
+// HTTP-date), capped at MaxRetryWait. Returns 5s when missing or unparseable.
 func RetryAfter(resp *http.Response) time.Duration {
 	if resp == nil {
-		return defaultRetryWait
+		return 5 * time.Second
 	}
 	header := strings.TrimSpace(resp.Header.Get("Retry-After"))
 	if header == "" {
-		return defaultRetryWait
+		return 5 * time.Second
 	}
-	if value, err := strconv.ParseInt(header, 10, 64); err == nil {
-		return retryAfterFromNumber(value)
+	if seconds, err := strconv.Atoi(header); err == nil {
+		d := time.Duration(seconds) * time.Second
+		if d > MaxRetryWait {
+			return MaxRetryWait
+		}
+		if d <= 0 {
+			return 5 * time.Second
+		}
+		return d
 	}
 	if t, err := http.ParseTime(header); err == nil {
 		wait := time.Until(t)
@@ -153,34 +150,7 @@ func RetryAfter(resp *http.Response) time.Duration {
 			return wait
 		}
 	}
-	return defaultRetryWait
-}
-
-func retryAfterFromNumber(value int64) time.Duration {
-	if value <= 0 {
-		return defaultRetryWait
-	}
-	if value > int64(MaxRetryWait/time.Second) {
-		if wait := retryAfterEpochWait(value); wait > 0 {
-			if wait > MaxRetryWait {
-				return MaxRetryWait
-			}
-			return wait
-		}
-		return MaxRetryWait
-	}
-	return time.Duration(value) * time.Second
-}
-
-func retryAfterEpochWait(value int64) time.Duration {
-	switch {
-	case value >= unixEpochMillisecondsThreshold:
-		return time.Until(time.UnixMilli(value))
-	case value >= unixEpochSecondsThreshold:
-		return time.Until(time.Unix(value, 0))
-	default:
-		return 0
-	}
+	return 5 * time.Second
 }
 
 // MaxBackoff caps Backoff so tests stay bounded. Callers needing jitter

@@ -26,13 +26,13 @@ func newImportCmd(flags *rootFlags) *cobra.Command {
 Each line must be a valid JSON object. Failed records are logged to stderr
 but do not stop the import.`,
 		Example: `  # Import from a JSONL file
-  marketcheck-inventory-pp-cli import <resource> --input data.jsonl
+  autodev-inventory-pp-cli import <resource> --input data.jsonl
 
   # Dry-run to preview without sending
-  marketcheck-inventory-pp-cli import <resource> --input data.jsonl --dry-run
+  autodev-inventory-pp-cli import <resource> --input data.jsonl --dry-run
 
   # Import from stdin
-  cat data.jsonl | marketcheck-inventory-pp-cli import <resource> --input -`,
+  cat data.jsonl | autodev-inventory-pp-cli import <resource> --input -`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := flags.newClient()
@@ -74,7 +74,7 @@ but do not stop the import.`,
 					continue
 				}
 
-				_, _, err := c.Post(cmd.Context(), path, body)
+				_, _, err := c.Post(path, body)
 				if err != nil {
 					fmt.Fprintf(os.Stderr, "warning: failed to import record: %v\n", err)
 					failed++
@@ -87,14 +87,6 @@ but do not stop the import.`,
 				return fmt.Errorf("reading input: %w", err)
 			}
 
-			// JSON envelope: {succeeded, failed, skipped}.
-			if flags.asJSON {
-				return printJSONFiltered(cmd.OutOrStdout(), map[string]any{
-					"succeeded": success,
-					"failed":    failed,
-					"skipped":   skipped,
-				}, flags)
-			}
 			fmt.Fprintf(os.Stderr, "Import complete: %d succeeded, %d failed, %d skipped\n", success, failed, skipped)
 			return nil
 		},

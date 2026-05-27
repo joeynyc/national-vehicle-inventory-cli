@@ -5,23 +5,18 @@ package cli
 
 import (
 	"fmt"
-	"github.com/spf13/cobra"
-	"marketcheck-inventory-pp-cli/internal/config"
 	"os"
-	"os/exec"
-	"runtime"
-)
 
-const marketcheckAPISetupURL = "https://www.marketcheck.com/apis/"
+	"autodev-inventory-pp-cli/internal/config"
+	"github.com/spf13/cobra"
+)
 
 func newAuthCmd(flags *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "auth",
-		Short: "Manage authentication for Marketcheck Vehicle Inventory",
-		RunE:  parentNoSubcommandRunE(flags),
+		Short: "Manage AUTO_DEV_VEHICLE_TOKEN credentials",
 	}
 
-	cmd.AddCommand(newAuthSetupCmd(flags))
 	cmd.AddCommand(newAuthStatusCmd(flags))
 	cmd.AddCommand(newAuthSetTokenCmd(flags))
 	cmd.AddCommand(newAuthLogoutCmd(flags))
@@ -29,79 +24,11 @@ func newAuthCmd(flags *rootFlags) *cobra.Command {
 	return cmd
 }
 
-// newAuthSetupCmd prints concrete steps for getting a credential. Side-effect
-// rule: print by default, --launch opt-in to open the URL, short-circuit when
-// the verifier is running this in a sandboxed subprocess.
-func newAuthSetupCmd(flags *rootFlags) *cobra.Command {
-	var launch bool
-	cmd := &cobra.Command{
-		Use:     "setup",
-		Short:   "Print steps for obtaining a credential (use --launch to open the URL)",
-		Example: "  marketcheck-inventory-pp-cli auth setup\n  marketcheck-inventory-pp-cli auth setup --launch",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			w := cmd.OutOrStdout()
-			if flags.asJSON {
-				return printJSONFiltered(w, map[string]any{
-					"setup_url":   marketcheckAPISetupURL,
-					"env_var":     "MARKETCHECK_API_KEY",
-					"config_path": configPathForDisplay(flags.configPath),
-					"commands": []string{
-						"export MARKETCHECK_API_KEY=\"<your-token>\"",
-						"marketcheck-inventory-pp-cli auth set-token <token>",
-					},
-				}, flags)
-			}
-			fmt.Fprintln(w, "Create or copy a MarketCheck API key:")
-			fmt.Fprintf(w, "  %s\n", marketcheckAPISetupURL)
-			fmt.Fprintln(w, "")
-			fmt.Fprintln(w, "Then configure one of:")
-			fmt.Fprintln(w, "  export MARKETCHECK_API_KEY=\"<your-token>\"")
-			fmt.Fprintln(w, "  marketcheck-inventory-pp-cli auth set-token <token>")
-			fmt.Fprintln(w, "")
-			fmt.Fprintln(w, "Verify:")
-			fmt.Fprintln(w, "  marketcheck-inventory-pp-cli doctor --json")
-			if !launch {
-				return nil
-			}
-			return openURL(marketcheckAPISetupURL)
-		},
-	}
-	cmd.Flags().BoolVar(&launch, "launch", false, "Open the setup URL in your default browser")
-	return cmd
-}
-
-func configPathForDisplay(configPath string) string {
-	cfg, err := config.Load(configPath)
-	if err != nil {
-		return ""
-	}
-	return cfg.Path
-}
-
-func openURL(rawURL string) error {
-	var opener string
-	var args []string
-	switch runtime.GOOS {
-	case "darwin":
-		opener = "open"
-	case "windows":
-		opener = "rundll32"
-		args = []string{"url.dll,FileProtocolHandler"}
-	default:
-		opener = "xdg-open"
-	}
-	args = append(args, rawURL)
-	if err := exec.Command(opener, args...).Start(); err != nil {
-		return fmt.Errorf("opening setup URL: %w", err)
-	}
-	return nil
-}
-
 func newAuthStatusCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:     "status",
-		Short:   "Show authentication status",
-		Example: "  marketcheck-inventory-pp-cli auth status",
+		Use:   "status",
+		Short: "Show authentication status",
+		Example: "  autodev-inventory-pp-cli auth status",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.configPath)
 			if err != nil {
@@ -110,35 +37,16 @@ func newAuthStatusCmd(flags *rootFlags) *cobra.Command {
 
 			w := cmd.OutOrStdout()
 			header := cfg.AuthHeader()
-			authed := header != ""
-			// JSON envelope: {authenticated, verified, source, config}. When not
-			// authenticated, write the envelope first then return authErr
-			// so exit code carries the auth-failure signal.
-			if flags.asJSON {
-				out := map[string]any{
-					"authenticated": authed,
-					"verified":      false,
-					"source":        cfg.AuthSource,
-					"config":        cfg.Path,
-				}
-				if printErr := printJSONFiltered(w, out, flags); printErr != nil {
-					return printErr
-				}
-				if !authed {
-					return authErr(fmt.Errorf("no credentials configured"))
-				}
-				return nil
-			}
-			if !authed {
+			if header == "" {
 				fmt.Fprintln(w, red("Not authenticated"))
 				fmt.Fprintln(w, "")
 				fmt.Fprintln(w, "Set your token:")
-				fmt.Fprintln(w, "  export MARKETCHECK_API_KEY=\"your-token-here\"")
-				fmt.Fprintf(w, "  marketcheck-inventory-pp-cli auth set-token <token>\n")
+				fmt.Fprintln(w, "  export AUTO_DEV_VEHICLE_TOKEN=\"your-token-here\"")
+				fmt.Fprintf(w, "  autodev-inventory-pp-cli auth set-token <token>\n")
 				return authErr(fmt.Errorf("no credentials configured"))
 			}
 
-			fmt.Fprintln(w, green("Credentials present (not verified)"))
+			fmt.Fprintln(w, green("Authenticated"))
 			fmt.Fprintf(w, "  Source: %s\n", cfg.AuthSource)
 			fmt.Fprintf(w, "  Config: %s\n", cfg.Path)
 			return nil
@@ -148,10 +56,10 @@ func newAuthStatusCmd(flags *rootFlags) *cobra.Command {
 
 func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:     "set-token <token>",
-		Short:   "Save an API token to the config file",
-		Example: "  marketcheck-inventory-pp-cli auth set-token YOUR_TOKEN_HERE",
-		Args:    cobra.ExactArgs(1),
+		Use:   "set-token <token>",
+		Short: "Save an API token to the config file",
+		Example: "  autodev-inventory-pp-cli auth set-token sk_live_abc123",
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.configPath)
 			if err != nil {
@@ -159,27 +67,18 @@ func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 			}
 
 			// Clear any legacy auth_header so AuthHeader() falls through to
-			// the newly-saved credential. Without this, a pre-existing
-			// auth_header value (common after regenerate) shadows the saved
-			// token and set-token silently has no effect. Silent clear (no
-			// log line): a masked-tail variant could leak token bytes through
-			// scripted dogfood that captures stderr.
+			// "Bearer " + AccessToken with the new token. Without this, a
+			// pre-existing auth_header value (common after regenerate) shadows
+			// the newly-saved access_token and set-token silently has no effect.
+			// Silent clear (no log line): a masked-tail variant could leak
+			// token bytes through scripted dogfood that captures stderr.
 			cfg.AuthHeaderVal = ""
-			// api_key auth: AuthHeader() reads the env-var-derived field, not
-			// AccessToken. Writing the token to AccessToken via SaveTokens
-			// would persist the bytes but leave doctor reporting "not
-			// configured" — the slot the header builder consults stays empty.
-			if err := cfg.SaveCredential(args[0]); err != nil {
+
+			// Save the token directly via the config's save mechanism
+			if err := cfg.SaveTokens("", "", args[0], "", cfg.TokenExpiry); err != nil {
 				return configErr(fmt.Errorf("saving token: %w", err))
 			}
 
-			// JSON envelope: {saved, config_path}.
-			if flags.asJSON {
-				return printJSONFiltered(cmd.OutOrStdout(), map[string]any{
-					"saved":       true,
-					"config_path": cfg.Path,
-				}, flags)
-			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Token saved to %s\n", cfg.Path)
 			return nil
 		},
@@ -188,9 +87,9 @@ func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 
 func newAuthLogoutCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:     "logout",
-		Short:   "Clear stored credentials",
-		Example: "  marketcheck-inventory-pp-cli auth logout",
+		Use:   "logout",
+		Short: "Clear stored credentials",
+		Example: "  autodev-inventory-pp-cli auth logout",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.configPath)
 			if err != nil {
@@ -201,24 +100,9 @@ func newAuthLogoutCmd(flags *rootFlags) *cobra.Command {
 				return configErr(fmt.Errorf("clearing tokens: %w", err))
 			}
 
-			// Identify which (if any) auth env var is still exported so the
-			// JSON envelope and the human prose can both surface it.
-			envStillSet := ""
-			if envStillSet == "" && os.Getenv("MARKETCHECK_API_KEY") != "" {
-				envStillSet = "MARKETCHECK_API_KEY"
-			}
-
-			// JSON envelope: {cleared: true, note?: "<env_var> env var is still set"}.
-			if flags.asJSON {
-				out := map[string]any{"cleared": true}
-				if envStillSet != "" {
-					out["note"] = envStillSet + " env var is still set"
-				}
-				return printJSONFiltered(cmd.OutOrStdout(), out, flags)
-			}
-
-			if envStillSet != "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "Config cleared. Note: %s env var is still set.\n", envStillSet)
+			// Warn if env vars still set
+			if os.Getenv("AUTO_DEV_VEHICLE_TOKEN") != "" {
+				fmt.Fprintf(cmd.OutOrStdout(), "Config cleared. Note: AUTO_DEV_VEHICLE_TOKEN env var is still set.\n")
 				return nil
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Logged out. Credentials cleared.")

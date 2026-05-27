@@ -1,35 +1,14 @@
 ---
-name: pp-marketcheck-inventory
-description: "Printing Press CLI for Marketcheck Inventory. Narrow OpenAPI seed for the National Vehicle Inventory CLI."
-author: "Joey Rodriguez"
-license: "Apache-2.0"
+name: pp-autodev-inventory
+description: "Printing Press CLI for Autodev Inventory. OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns..."
 argument-hint: "<command> [args] | install cli|mcp"
 allowed-tools: "Read Bash"
-metadata:
-  openclaw:
-    requires:
-      bins:
-        - marketcheck-inventory-pp-cli
+metadata: '{"openclaw":{"requires":{"bins":["autodev-inventory-pp-cli"]},"install":[{"id":"go","kind":"shell","command":"go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-cli@latest","bins":["autodev-inventory-pp-cli"],"label":"Install via go install"}]}}'
 ---
 
-# Marketcheck Inventory — Printing Press CLI
+# Autodev Inventory — Printing Press CLI
 
-## Prerequisites: Install the CLI
-
-This skill drives the `marketcheck-inventory-pp-cli` binary. **You must verify the CLI is installed before invoking any command from this skill.** If it is missing, install it first:
-
-1. Install via the Printing Press installer:
-   ```bash
-   npx -y @mvanhorn/printing-press-library install marketcheck-inventory --cli-only
-   ```
-2. Verify: `marketcheck-inventory-pp-cli --version`
-3. Ensure `$GOPATH/bin` (or `$HOME/go/bin`) is on `$PATH`.
-
-If the `npx` install fails before this CLI has a public-library category, install Node or use the category-specific Go fallback after publish.
-
-If `--version` reports "command not found" after install, the install step did not put the binary on `$PATH`. Do not proceed with skill commands until verification succeeds.
-
-Narrow OpenAPI seed for the National Vehicle Inventory CLI. This spec focuses on active vehicle inventory search, the first production workflow for the CLI. It is intentionally scoped so CLI Printing Press generates the commands that matter for dealer inventory intelligence instead of unrelated MarketCheck batch products.
+OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage, dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month, 20 results/page on Starter). Auth is a Bearer token in the Authorization header. This spec is scoped to active listing search and single-VIN lookup, the first production workflow for the CLI.
 
 ## When Not to Use This CLI
 
@@ -37,9 +16,10 @@ Do not activate this CLI for requests that require creating, updating, deleting,
 
 ## Command Reference
 
-**marketcheck-vehicle-inventory-search** — Manage marketcheck vehicle inventory search
+**listings** — Manage listings
 
-- `marketcheck-inventory-pp-cli marketcheck-vehicle-inventory-search` — Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters.
+- `autodev-inventory-pp-cli listings get-by-vin` — Fetch the active listing matching a specific 17-character VIN.
+- `autodev-inventory-pp-cli listings search-vehicle` — Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free...
 
 
 ### Finding the right command
@@ -47,21 +27,22 @@ Do not activate this CLI for requests that require creating, updating, deleting,
 When you know what you want to do but not which command does it, ask the CLI directly:
 
 ```bash
-marketcheck-inventory-pp-cli which "<capability in your own words>"
+autodev-inventory-pp-cli which "<capability in your own words>"
 ```
 
 `which` resolves a natural-language capability query to the best matching command from this CLI's curated feature index. Exit code `0` means at least one match; exit code `2` means no confident match — fall back to `--help` or use a narrower query.
 
 ## Auth Setup
-Run `marketcheck-inventory-pp-cli auth setup` to print the URL and steps for getting a key (add `--launch` to open the URL). Then set:
+
+Store your access token:
 
 ```bash
-export MARKETCHECK_API_KEY="<your-key>"
+autodev-inventory-pp-cli auth set-token YOUR_TOKEN_HERE
 ```
 
-Or persist it in `~/.config/marketcheck-vehicle-inventory-pp-cli/config.toml`.
+Or set `AUTO_DEV_VEHICLE_TOKEN` as an environment variable.
 
-Run `marketcheck-inventory-pp-cli doctor` to verify setup.
+Run `autodev-inventory-pp-cli doctor` to verify setup.
 
 ## Agent Mode
 
@@ -71,7 +52,7 @@ Add `--agent` to any command. Expands to: `--json --compact --no-input --no-colo
 - **Filterable** — `--select` keeps a subset of fields. Dotted paths descend into nested structures; arrays traverse element-wise. Critical for keeping context small on verbose APIs:
 
   ```bash
-  marketcheck-inventory-pp-cli find --agent --select id,name,status
+  autodev-inventory-pp-cli listings get-by-vin mock-value --agent --select id,name,status
   ```
 - **Previewable** — `--dry-run` shows the request without sending
 - **Offline-friendly** — sync/search commands can use the local SQLite store when available
@@ -89,19 +70,19 @@ Commands that read from the local store or the API wrap output in a provenance e
 }
 ```
 
-Parse `.results` for data and `.meta.source` to know whether it's live or local. A human-readable `N results (live)` summary is printed to stderr only when stdout is a terminal AND no machine-format flag (`--json`, `--csv`, `--compact`, `--quiet`, `--plain`, `--select`) is set — piped/agent consumers and explicit-format runs get pure JSON on stdout.
+Parse `.results` for data and `.meta.source` to know whether it's live or local. A human-readable `N results (live)` summary is printed to stderr only when stdout is a terminal — piped/agent consumers get pure JSON on stdout.
 
 ## Agent Feedback
 
 When you (or the agent) notice something off about this CLI, record it:
 
 ```
-marketcheck-inventory-pp-cli feedback "the --since flag is inclusive but docs say exclusive"
-marketcheck-inventory-pp-cli feedback --stdin < notes.txt
-marketcheck-inventory-pp-cli feedback list --json --limit 10
+autodev-inventory-pp-cli feedback "the --since flag is inclusive but docs say exclusive"
+autodev-inventory-pp-cli feedback --stdin < notes.txt
+autodev-inventory-pp-cli feedback list --json --limit 10
 ```
 
-Entries are stored locally at `~/.local/share/marketcheck-inventory-pp-cli/feedback.jsonl`. They are never POSTed unless `MARKETCHECK_INVENTORY_FEEDBACK_ENDPOINT` is set AND either `--send` is passed or `MARKETCHECK_INVENTORY_FEEDBACK_AUTO_SEND=true`. Default behavior is local-only.
+Entries are stored locally at `~/.autodev-inventory-pp-cli/feedback.jsonl`. They are never POSTed unless `AUTODEV_INVENTORY_FEEDBACK_ENDPOINT` is set AND either `--send` is passed or `AUTODEV_INVENTORY_FEEDBACK_AUTO_SEND=true`. Default behavior is local-only.
 
 Write what *surprised* you, not a bug report. Short, specific, one line: that is the part that compounds.
 
@@ -122,11 +103,11 @@ Unknown schemes are refused with a structured error naming the supported set. We
 A profile is a saved set of flag values, reused across invocations. Use it when a scheduled agent calls the same command every run with the same configuration - HeyGen's "Beacon" pattern.
 
 ```
-marketcheck-inventory-pp-cli profile save briefing --json
-marketcheck-inventory-pp-cli --profile briefing find
-marketcheck-inventory-pp-cli profile list --json
-marketcheck-inventory-pp-cli profile show briefing
-marketcheck-inventory-pp-cli profile delete briefing --yes
+autodev-inventory-pp-cli profile save briefing --json
+autodev-inventory-pp-cli --profile briefing listings get-by-vin mock-value
+autodev-inventory-pp-cli profile list --json
+autodev-inventory-pp-cli profile show briefing
+autodev-inventory-pp-cli profile delete briefing --yes
 ```
 
 Explicit flags always win over profile values; profile values win over defaults. `agent-context` lists all available profiles under `available_profiles` so introspecting agents discover them at runtime.
@@ -147,27 +128,39 @@ Explicit flags always win over profile values; profile values win over defaults.
 
 Parse `$ARGUMENTS`:
 
-1. **Empty, `help`, or `--help`** → show `marketcheck-inventory-pp-cli --help` output
-2. **Starts with `install`** → ends with `mcp` → MCP installation; otherwise → see Prerequisites above
+1. **Empty, `help`, or `--help`** → show `autodev-inventory-pp-cli --help` output
+2. **Starts with `install`** → ends with `mcp` → MCP installation; otherwise → CLI installation
 3. **Anything else** → Direct Use (execute as CLI command with `--agent`)
+
+## CLI Installation
+
+1. Check Go is installed: `go version` (requires Go 1.23+)
+2. Install:
+   ```bash
+   go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-cli@latest
+   ```
+3. Verify: `autodev-inventory-pp-cli --version`
+4. Ensure `$GOPATH/bin` (or `$HOME/go/bin`) is on `$PATH`.
 
 ## MCP Server Installation
 
-Install the MCP binary from this CLI's published public-library entry or pre-built release, then register it:
-
-```bash
-claude mcp add marketcheck-inventory-pp-mcp -- marketcheck-inventory-pp-mcp
-```
-
-Verify: `claude mcp list`
+1. Install the MCP server:
+   ```bash
+   go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-mcp@latest
+   ```
+2. Register with Claude Code:
+   ```bash
+   claude mcp add autodev-inventory-pp-mcp -- autodev-inventory-pp-mcp
+   ```
+3. Verify: `claude mcp list`
 
 ## Direct Use
 
-1. Check if installed: `which marketcheck-inventory-pp-cli`
-   If not found, offer to install (see Prerequisites at the top of this skill).
+1. Check if installed: `which autodev-inventory-pp-cli`
+   If not found, offer to install (see CLI Installation above).
 2. Match the user query to the best command from the Unique Capabilities and Command Reference above.
 3. Execute with the `--agent` flag:
    ```bash
-   marketcheck-inventory-pp-cli <command> [subcommand] [args] --agent
+   autodev-inventory-pp-cli <command> [subcommand] [args] --agent
    ```
-4. If ambiguous, drill into subcommand help: `marketcheck-inventory-pp-cli <command> --help`.
+4. If ambiguous, drill into subcommand help: `autodev-inventory-pp-cli <command> --help`.

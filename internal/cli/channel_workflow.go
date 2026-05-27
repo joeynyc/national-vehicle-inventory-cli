@@ -8,22 +8,22 @@ import (
 	"fmt"
 	"time"
 
+	"autodev-inventory-pp-cli/internal/store"
 	"github.com/spf13/cobra"
-	"marketcheck-inventory-pp-cli/internal/store"
 )
 
 func newWorkflowCmd(flags *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:         "workflow",
-		Short:       "Compound workflows that combine multiple API operations",
-		Annotations: map[string]string{"mcp:read-only": "true"},
-		RunE:        parentNoSubcommandRunE(flags),
+		Use:   "workflow",
+		Short: "Compound workflows that combine multiple API operations",
 	}
+
 	cmd.AddCommand(newWorkflowArchiveCmd(flags))
 	cmd.AddCommand(newWorkflowStatusCmd(flags))
 
 	return cmd
 }
+
 func newWorkflowArchiveCmd(flags *rootFlags) *cobra.Command {
 	var dbPath string
 	var full bool
@@ -35,10 +35,10 @@ func newWorkflowArchiveCmd(flags *rootFlags) *cobra.Command {
 local SQLite database. Supports incremental sync (only new data since last run)
 and full resync. After archiving, use 'search' for instant full-text search.`,
 		Example: `  # Archive all resources
-  marketcheck-inventory-pp-cli workflow archive
+  autodev-inventory-pp-cli workflow archive
 
   # Full re-archive (ignore previous sync state)
-  marketcheck-inventory-pp-cli workflow archive --full`,
+  autodev-inventory-pp-cli workflow archive --full`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := flags.newClient()
 			if err != nil {
@@ -47,7 +47,7 @@ and full resync. After archiving, use 'search' for instant full-text search.`,
 			c.NoCache = true
 
 			if dbPath == "" {
-				dbPath = defaultDBPath("marketcheck-inventory-pp-cli")
+				dbPath = defaultDBPath("autodev-inventory-pp-cli")
 			}
 			s, err := store.OpenWithContext(cmd.Context(), dbPath)
 			if err != nil {
@@ -55,34 +55,68 @@ and full resync. After archiving, use 'search' for instant full-text search.`,
 			}
 			defer s.Close()
 
-			resources := []string{}
+			resources := []string{"listings",  }
 			totalSynced := 0
-			syncEventWriter := cmd.OutOrStdout()
-			if flags.asJSON {
-				syncEventWriter = cmd.ErrOrStderr()
-			}
-
-			// --full clears the cursor here because syncResource reads
-			// existingCursor unconditionally; its full param only gates the
-			// since filter, not cursor reset. Mirrors newSyncCmd's pattern.
-			if full {
-				for _, resource := range resources {
-					_ = s.SaveSyncState(resource, "", 0)
-				}
-			}
 
 			for _, resource := range resources {
-				res := syncResource(cmd.Context(), c, s, resource, "", full, 100, false, nil, syncEventWriter)
-				if res.Err != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "  %s: error: %v\n", resource, res.Err)
-					continue
+				cursor := ""
+				if !full {
+					existing, _, _, err := s.GetSyncState(resource)
+					if err == nil && existing != "" {
+						cursor = existing
+					}
 				}
-				if res.Warn != nil {
-					fmt.Fprintf(cmd.ErrOrStderr(), "  %s: warning: %v\n", resource, res.Warn)
-					continue
+
+				fmt.Fprintf(cmd.ErrOrStderr(), "Syncing %s...\n", resource)
+
+				params := map[string]string{"limit": "100"}
+				if cursor != "" {
+					params["after"] = cursor
 				}
-				totalSynced += res.Count
-				fmt.Fprintf(cmd.ErrOrStderr(), "  %s: %d synced\n", resource, res.Count)
+
+				count := 0
+				for {
+					data, fetchErr := c.Get("/"+resource, params)
+					if fetchErr != nil {
+						fmt.Fprintf(cmd.ErrOrStderr(), "  warning: %s: %v\n", resource, fetchErr)
+						break
+					}
+					var items []json.RawMessage
+					if err := json.Unmarshal(data, &items); err != nil {
+						// Might be a single object, not array
+						if err := s.Upsert(resource, resource+"-singleton", data); err != nil {
+							fmt.Fprintf(cmd.ErrOrStderr(), "  warning: store %s: %v\n", resource, err)
+						}
+						count++
+						break
+					}
+					if len(items) == 0 {
+						break
+					}
+					for _, item := range items {
+						var obj struct{ ID string `json:"id"` }
+						json.Unmarshal(item, &obj)
+						id := obj.ID
+						if id == "" {
+							id = fmt.Sprintf("%s-%d", resource, count)
+						}
+						if err := s.Upsert(resource, id, item); err != nil {
+							fmt.Fprintf(cmd.ErrOrStderr(), "  warning: store %s/%s: %v\n", resource, id, err)
+						}
+						cursor = id
+						count++
+					}
+					if len(items) < 100 {
+						break
+					}
+					params["after"] = cursor
+				}
+
+				if count > 0 {
+					s.SaveSyncState(resource, cursor, count)
+				}
+				totalSynced += count
+				fmt.Fprintf(cmd.ErrOrStderr(), "  %s: %d items\n", resource, count)
 			}
 
 			if flags.asJSON {
@@ -101,7 +135,7 @@ and full resync. After archiving, use 'search' for instant full-text search.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/marketcheck-inventory-pp-cli/data.db)")
+	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 	cmd.Flags().BoolVar(&full, "full", false, "Full re-archive (ignore previous sync state)")
 
 	return cmd
@@ -115,13 +149,13 @@ func newWorkflowStatusCmd(flags *rootFlags) *cobra.Command {
 		Short:       "Show local archive status and sync state for all resources",
 		Annotations: map[string]string{"mcp:read-only": "true"},
 		Example: `  # Show archive status
-  marketcheck-inventory-pp-cli workflow status
+  autodev-inventory-pp-cli workflow status
 
   # Show status as JSON
-  marketcheck-inventory-pp-cli workflow status --json`,
+  autodev-inventory-pp-cli workflow status --json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dbPath == "" {
-				dbPath = defaultDBPath("marketcheck-inventory-pp-cli")
+				dbPath = defaultDBPath("autodev-inventory-pp-cli")
 			}
 			s, err := store.OpenWithContext(cmd.Context(), dbPath)
 			if err != nil {

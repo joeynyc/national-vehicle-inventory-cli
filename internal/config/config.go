@@ -14,32 +14,31 @@ import (
 )
 
 type Config struct {
-	BaseURL                         string            `toml:"base_url"`
-	AuthHeaderVal                   string            `toml:"auth_header"`
-	Headers                         map[string]string `toml:"headers,omitempty"`
-	AuthSource                      string            `toml:"-"`
-	AccessToken                     string            `toml:"access_token"`
-	RefreshToken                    string            `toml:"refresh_token"`
-	TokenExpiry                     time.Time         `toml:"token_expiry"`
-	ClientID                        string            `toml:"client_id"`
-	ClientSecret                    string            `toml:"client_secret"`
-	Path                            string            `toml:"-"`
-	MarketcheckInventoryApiKeyQuery string            `toml:"inventory_api_key_query"`
+	BaseURL        string `toml:"base_url"`
+	AuthHeaderVal  string `toml:"auth_header"`
+	AuthSource     string `toml:"-"`
+	AccessToken    string `toml:"access_token"`
+	RefreshToken   string `toml:"refresh_token"`
+	TokenExpiry    time.Time `toml:"token_expiry"`
+	ClientID       string `toml:"client_id"`
+	ClientSecret   string `toml:"client_secret"`
+	Path           string `toml:"-"`
+	AutoDevVehicleToken string `toml:"dev_vehicle_token"`
 }
 
 func Load(configPath string) (*Config, error) {
 	cfg := &Config{
-		BaseURL: "https://api.marketcheck.com",
+		BaseURL: "https://api.auto.dev",
 	}
 
 	// Resolve config path
 	path := configPath
 	if path == "" {
-		path = os.Getenv("MARKETCHECK_INVENTORY_CONFIG")
+		path = os.Getenv("AUTODEV_INVENTORY_CONFIG")
 	}
 	if path == "" {
 		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, ".config", "marketcheck-inventory-pp-cli", "config.toml")
+		path = filepath.Join(home, ".config", "autodev-inventory-pp-cli", "config.toml")
 	}
 	cfg.Path = path
 
@@ -52,28 +51,13 @@ func Load(configPath string) (*Config, error) {
 	}
 
 	// Env var overrides
-	if v := os.Getenv("MARKETCHECK_API_KEY"); v != "" {
-		cfg.MarketcheckInventoryApiKeyQuery = v
-		cfg.AuthSource = "env:MARKETCHECK_API_KEY"
-	}
-
-	// Label config-file-derived credentials so doctor can distinguish
-	// "credentials persisted on disk" from "no credentials at all" — without
-	// this, users who saved via set-token without an env var see a blank
-	// auth_source and can't tell whether their config is being picked up.
-	// The label is the literal "config" rather than "config:<path>"; the
-	// config file path is exposed separately as report["config_path"], and
-	// embedding it in auth_source leaks the user's home directory through
-	// doctor's JSON envelope.
-	if cfg.AuthSource == "" && (cfg.AuthHeaderVal != "" || cfg.AccessToken != "") {
-		cfg.AuthSource = "config"
-	}
-	if cfg.AuthSource == "" && cfg.MarketcheckInventoryApiKeyQuery != "" {
-		cfg.AuthSource = "config"
+	if v := os.Getenv("AUTO_DEV_VEHICLE_TOKEN"); v != "" {
+		cfg.AutoDevVehicleToken = v
+		cfg.AuthSource = "env:AUTO_DEV_VEHICLE_TOKEN"
 	}
 
 	// Base URL override (used by printing-press verify to point at mock/test servers)
-	if v := os.Getenv("MARKETCHECK_INVENTORY_BASE_URL"); v != "" {
+	if v := os.Getenv("AUTODEV_INVENTORY_BASE_URL"); v != "" {
 		cfg.BaseURL = v
 	}
 	return cfg, nil
@@ -83,14 +67,16 @@ func (c *Config) AuthHeader() string {
 	if c.AuthHeaderVal != "" {
 		return c.AuthHeaderVal
 	}
-	token := c.MarketcheckInventoryApiKeyQuery
-	if token == "" {
-		return ""
+	// Env-var token wins over file-stored AccessToken (env > config convention).
+	if c.AutoDevVehicleToken != "" {
+		c.AuthSource = "env:AUTO_DEV_VEHICLE_TOKEN"
+		return "Bearer " + c.AutoDevVehicleToken
 	}
-	if c.MarketcheckInventoryApiKeyQuery == "" {
-		return ""
+	if c.AccessToken != "" {
+		c.AuthSource = "oauth2"
+		return "Bearer " + c.AccessToken
 	}
-	return token
+	return ""
 }
 
 func applyAuthFormat(format string, replacements map[string]string) string {
@@ -115,35 +101,10 @@ func (c *Config) SaveTokens(clientID, clientSecret, accessToken, refreshToken st
 	return c.save()
 }
 
-// SaveCredential persists a single API credential to the field that
-// AuthHeader() consults for api_key auth. Writing to AccessToken (the
-// bearer slot) would silently no-op since AuthHeader() reads the env-var-
-// derived field, not AccessToken, when Auth.Type == "api_key".
-//
-// The clears precede the assignment so a canonical env-var whose placeholder
-// collides with a builtin tag (e.g. an env var named XXX_ACCESS_TOKEN
-// resolving to the AccessToken field) ends up holding the new token.
-func (c *Config) SaveCredential(token string) error {
-	c.AuthHeaderVal = ""
-	c.AccessToken = ""
-	c.MarketcheckInventoryApiKeyQuery = token
-	return c.save()
-}
-
 func (c *Config) ClearTokens() error {
-	// AuthHeader() falls back to the env-var-derived fields when AuthHeaderVal
-	// and AccessToken are empty, so dropping the working credential requires
-	// zeroing every emitted credential field, not just the OAuth trio.
-	// ClientID/ClientSecret persist to disk via SaveTokens for the oauth2
-	// and oauth2-cc flows, so logout must wipe them too; otherwise
-	// `auth login` can re-mint a new access token unattended.
-	c.AuthHeaderVal = ""
 	c.AccessToken = ""
 	c.RefreshToken = ""
 	c.TokenExpiry = time.Time{}
-	c.ClientID = ""
-	c.ClientSecret = ""
-	c.MarketcheckInventoryApiKeyQuery = ""
 	return c.save()
 }
 

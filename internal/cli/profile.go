@@ -33,7 +33,7 @@ func profileStorePath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("resolving home dir: %w", err)
 	}
-	dir := filepath.Join(home, ".marketcheck-inventory-pp-cli")
+	dir := filepath.Join(home, ".autodev-inventory-pp-cli")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("creating state dir: %w", err)
 	}
@@ -153,7 +153,6 @@ agent can invoke the same command with the same configuration each run.
 
 Use --profile <name> on any command to apply that profile's values.
 Explicit flags override profile values.`,
-		RunE: parentNoSubcommandRunE(flags),
 	}
 	cmd.AddCommand(newProfileSaveCmd(flags))
 	cmd.AddCommand(newProfileUseCmd(flags))
@@ -174,8 +173,6 @@ entry is replaced.
 
 To avoid creating empty profiles, at least one non-default flag must be
 present (other than --profile and --config).`,
-		Example: `  marketcheck-inventory-pp-cli profile save my-defaults --json --compact
-  marketcheck-inventory-pp-cli profile save tonight-defaults --region US`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -218,9 +215,7 @@ func newProfileUseCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "use <name>",
 		Short: "Print the flag values a profile will apply (does not execute anything)",
-		Example: `  marketcheck-inventory-pp-cli profile use my-defaults
-  marketcheck-inventory-pp-cli profile use tonight-defaults --json`,
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := GetProfile(args[0])
 			if err != nil {
@@ -253,8 +248,6 @@ func newProfileListCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List saved profiles",
-		Example: `  marketcheck-inventory-pp-cli profile list
-  marketcheck-inventory-pp-cli profile list --json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			s, err := loadProfileStore()
 			if err != nil {
@@ -292,9 +285,7 @@ func newProfileShowCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <name>",
 		Short: "Show a profile's values as JSON",
-		Example: `  marketcheck-inventory-pp-cli profile show my-defaults
-  marketcheck-inventory-pp-cli profile show tonight-defaults --json`,
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			p, err := GetProfile(args[0])
 			if err != nil {
@@ -312,9 +303,7 @@ func newProfileDeleteCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "delete <name>",
 		Short: "Remove a profile",
-		Example: `  marketcheck-inventory-pp-cli profile delete my-defaults --yes
-  marketcheck-inventory-pp-cli profile delete old-profile --yes --json`,
-		Args: cobra.ExactArgs(1),
+		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			s, err := loadProfileStore()
@@ -331,12 +320,6 @@ func newProfileDeleteCmd(flags *rootFlags) *cobra.Command {
 			delete(s.Profiles, name)
 			if err := saveProfileStore(s); err != nil {
 				return err
-			}
-			// JSON envelope: {deleted: name}.
-			if flags.asJSON {
-				return printJSONFiltered(cmd.OutOrStdout(), map[string]any{
-					"deleted": name,
-				}, flags)
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "deleted profile %q\n", name)
 			return nil

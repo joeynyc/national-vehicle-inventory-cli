@@ -7,29 +7,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 )
 
 // SiblingCLIPath resolves the companion CLI via sibling-of-executable,
-// MARKETCHECK_INVENTORY_CLI_PATH env var, then PATH.
+// AUTODEV_INVENTORY_CLI_PATH env var, then PATH.
 func SiblingCLIPath() (string, error) {
-	cliName := cliExecutableName(runtime.GOOS)
+	const cliName = "autodev-inventory-pp-cli"
 	if exe, err := os.Executable(); err == nil {
 		candidate := filepath.Join(filepath.Dir(exe), cliName)
 		if _, err := os.Stat(candidate); err == nil {
 			return candidate, nil
 		}
 	}
-	if v := os.Getenv("MARKETCHECK_INVENTORY_CLI_PATH"); v != "" {
+	if v := os.Getenv("AUTODEV_INVENTORY_CLI_PATH"); v != "" {
 		return v, nil
 	}
 	return exec.LookPath(cliName)
-}
-
-func cliExecutableName(goos string) string {
-	name := "marketcheck-inventory-pp-cli"
-	if goos == "windows" {
-		return name + ".exe"
-	}
-	return name
 }

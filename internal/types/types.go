@@ -5,39 +5,61 @@ package types
 
 import "encoding/json"
 
-type Build struct {
-	ExteriorColor string `json:"exterior_color"`
-	InteriorColor string `json:"interior_color"`
-	Make          string `json:"make"`
-	Model         string `json:"model"`
-	Trim          string `json:"trim"`
-	Year          int    `json:"year"`
-}
-
-type Dealer struct {
-	City    string `json:"city"`
-	Id      string `json:"id"`
-	Name    string `json:"name"`
-	Phone   string `json:"phone"`
-	State   string `json:"state"`
-	Website string `json:"website"`
-	Zip     string `json:"zip"`
-}
-
-type InventorySearchResponse struct {
-	Listings json.RawMessage `json:"listings"`
-	NumFound int             `json:"num_found"`
-}
 
 type Listing struct {
-	Build          json.RawMessage `json:"build"`
-	Dealer         json.RawMessage `json:"dealer"`
-	Id             string          `json:"id"`
-	InventoryType  string          `json:"inventory_type"`
-	LastSeenAtDate string          `json:"last_seen_at_date"`
-	Miles          int             `json:"miles"`
-	Price          int             `json:"price"`
-	StockNo        string          `json:"stock_no"`
-	VdpUrl         string          `json:"vdp_url"`
-	Vin            string          `json:"vin"`
+	CreatedAt string `json:"createdAt"`
+	History string `json:"history"`
+	Id string `json:"id"`
+	Location json.RawMessage `json:"location"`
+	RetailListing string `json:"retailListing"`
+	UpdatedAt string `json:"updatedAt"`
+	Vehicle string `json:"vehicle"`
+	Vin string `json:"vin"`
+	WholesaleListing string `json:"wholesaleListing"`
 }
+
+type ListingSearchResponse struct {
+	Data json.RawMessage `json:"data"`
+	Links string `json:"links"`
+	Total int `json:"total"`
+}
+
+type PageLinks struct {
+	First string `json:"first"`
+	Last string `json:"last"`
+	Next string `json:"next"`
+	Prev string `json:"prev"`
+	Self string `json:"self"`
+}
+
+type RetailListing struct {
+	CarfaxUrl string `json:"carfaxUrl"`
+	City string `json:"city"`
+	Cpo bool `json:"cpo"`
+	Dealer string `json:"dealer"`
+	Miles int `json:"miles"`
+	PhotoCount int `json:"photoCount"`
+	Price int `json:"price"`
+	PrimaryImage string `json:"primaryImage"`
+	State string `json:"state"`
+	Used bool `json:"used"`
+	Vdp string `json:"vdp"`
+	Zip string `json:"zip"`
+}
+
+type Vehicle struct {
+	Confidence float64 `json:"confidence"`
+	Doors int `json:"doors"`
+	Drivetrain string `json:"drivetrain"`
+	Engine string `json:"engine"`
+	Fuel string `json:"fuel"`
+	Make string `json:"make"`
+	Model string `json:"model"`
+	Seats int `json:"seats"`
+	SquishVin string `json:"squishVin"`
+	Transmission string `json:"transmission"`
+	Trim string `json:"trim"`
+	Vin string `json:"vin"`
+	Year int `json:"year"`
+}
+

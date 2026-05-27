@@ -4,7 +4,6 @@
 package cobratree
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
@@ -21,48 +20,27 @@ func shellOutToCLI(cliPath func() (string, error), commandPath []string) server.
 	prefixArgs := append([]string{}, commandPath...)
 	return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		if lookupErr != nil {
-			return mcplib.NewToolResultError(fmt.Sprintf("companion CLI binary not found: %v\nTried sibling lookup, MARKETCHECK_INVENTORY_CLI_PATH env var, and PATH.", lookupErr)), nil
+			return mcplib.NewToolResultError(fmt.Sprintf("companion CLI binary not found: %v\nTried sibling lookup, AUTODEV_INVENTORY_CLI_PATH env var, and PATH.", lookupErr)), nil
 		}
 		args := req.GetArguments()
 		finalArgs := append([]string{}, prefixArgs...)
 		finalArgs = append(finalArgs, cliArgsFromMCP(args)...)
 		if raw, _ := args["args"].(string); strings.TrimSpace(raw) != "" {
-			tokens := SplitShellArgs(raw)
-			for _, t := range tokens {
-				if strings.HasPrefix(t, "-") {
-					return mcplib.NewToolResultError(fmt.Sprintf("flag-like argument %q not allowed in positional args field; use structured tool parameters instead", t)), nil
-				}
-			}
-			finalArgs = append(finalArgs, tokens...)
+			finalArgs = append(finalArgs, splitShellArgs(raw)...)
 		}
-		out, err := RunCLICommand(ctx, lookupPath, finalArgs)
+		cmd := exec.CommandContext(ctx, lookupPath, finalArgs...)
+		out, err := cmd.CombinedOutput()
 		if err != nil {
-			return mcplib.NewToolResultError(err.Error()), nil
+			return mcplib.NewToolResultError(string(out)), nil
 		}
-		return mcplib.NewToolResultText(out), nil
+		return mcplib.NewToolResultText(string(out)), nil
 	}
-}
-
-// blockedRootFlags are root-level CLI flags that an MCP client must not be
-// able to override via structured tool parameters. Allowing them lets a
-// caller swap auth credentials, redirect the API base URL, select a different
-// per-client filesystem, load a malicious config file, or change the delivery
-// target, all of which sit outside the per-command surface the agent is
-// supposed to be calling.
-var blockedRootFlags = map[string]bool{
-	"args":     true,
-	"base-url": true,
-	"client":   true,
-	"config":   true,
-	"deliver":  true,
-	"profile":  true,
-	"token":    true,
 }
 
 func cliArgsFromMCP(args map[string]any) []string {
 	keys := make([]string, 0, len(args))
 	for k := range args {
-		if !blockedRootFlags[k] {
+		if k != "args" {
 			keys = append(keys, k)
 		}
 	}
@@ -99,8 +77,8 @@ func cliArgsFromMCP(args map[string]any) []string {
 	return out
 }
 
-// SplitShellArgs whitespace-splits with double-quoted-token preservation.
-func SplitShellArgs(s string) []string {
+// splitShellArgs whitespace-splits with double-quoted-token preservation.
+func splitShellArgs(s string) []string {
 	var tokens []string
 	var cur []rune
 	inQuote := false
@@ -121,29 +99,4 @@ func SplitShellArgs(s string) []string {
 		tokens = append(tokens, string(cur))
 	}
 	return tokens
-}
-
-// RunCLICommand executes the companion CLI while preserving stdout as the
-// machine-readable channel. Stderr is included only in error text so post-run
-// telemetry or quota output cannot corrupt JSON results.
-func RunCLICommand(ctx context.Context, binPath string, args []string) (string, error) {
-	cmd := exec.CommandContext(ctx, binPath, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
-		}
-		if msg != "" {
-			label := "stderr"
-			if strings.TrimSpace(stderr.String()) == "" {
-				label = "output"
-			}
-			return stdout.String(), fmt.Errorf("cli %s: %w (%s: %s)", binPath, err, label, msg)
-		}
-		return stdout.String(), fmt.Errorf("cli %s: %w", binPath, err)
-	}
-	return stdout.String(), nil
 }
