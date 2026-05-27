@@ -1,4 +1,5 @@
 .DS_Store
+bin/
 .venv/
 __pycache__/
 *.py[cod]
@@ -9,3 +10,8 @@ build/
 *.egg-info/
 .env
 inventory.sqlite3
+*.sqlite
+*.sqlite3
+*.db
+coverage.out
+tmp/

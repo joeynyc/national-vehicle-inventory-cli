@@ -1,0 +1,28 @@
+{
+  "num_found": 1,
+  "listings": [
+    {
+      "vin": "1GNSKPKD0RR000001",
+      "stock_no": "NJ-TAHOE-001",
+      "price": 68125,
+      "miles": 12,
+      "inventory_type": "new",
+      "last_seen_at_date": "2026-05-20T12:00:00Z",
+      "vdp_url": "https://example.com/inventory/1GNSKPKD0RR000001",
+      "build": {
+        "year": 2024,
+        "make": "Chevrolet",
+        "model": "Tahoe",
+        "trim": "Z71",
+        "exterior_color": "Summit White"
+      },
+      "dealer": {
+        "id": "sample-nj-chevy-1",
+        "name": "Sample Chevrolet of North Jersey",
+        "city": "Paramus",
+        "state": "NJ",
+        "zip": "07652"
+      }
+    }
+  ]
+}

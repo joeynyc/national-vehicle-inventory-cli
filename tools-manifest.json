@@ -1,0 +1,108 @@
+{
+  "api_name": "marketcheck-inventory",
+  "base_url": "https://api.marketcheck.com",
+  "description": "Narrow OpenAPI seed for the National Vehicle Inventory CLI. This spec focuses on active vehicle inventory search, the first production workflow for the CLI. It is intentionally scoped so CLI Printing Press generates the commands that matter for dealer inventory intelligence instead of unrelated MarketCheck batch products.",
+  "mcp_ready": "full",
+  "http_transport": "standard",
+  "auth": {
+    "type": "api_key",
+    "header": "api_key",
+    "in": "query",
+    "env_vars": [
+      "MARKETCHECK_API_KEY"
+    ],
+    "env_var_specs": [
+      {
+        "name": "MARKETCHECK_API_KEY",
+        "kind": "per_call",
+        "required": true,
+        "sensitive": true,
+        "inferred": true
+      }
+    ]
+  },
+  "required_headers": [],
+  "tools": [
+    {
+      "name": "marketcheck-vehicle-inventory-search_active-car-inventory",
+      "description": "Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters. Required: api_key. Optional: zip, radius, state (plus 8 more). Returns the InventorySearchResponse.",
+      "method": "GET",
+      "path": "/v2/search/car/active",
+      "params": [
+        {
+          "name": "api_key",
+          "type": "string",
+          "location": "query",
+          "description": "MarketCheck API key.",
+          "required": true
+        },
+        {
+          "name": "zip",
+          "type": "string",
+          "location": "query",
+          "description": "ZIP code used as the search center."
+        },
+        {
+          "name": "radius",
+          "type": "int",
+          "location": "query",
+          "description": "Radius in miles from the ZIP code."
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "location": "query",
+          "description": "Dealer state abbreviation."
+        },
+        {
+          "name": "make",
+          "type": "string",
+          "location": "query",
+          "description": "Vehicle make."
+        },
+        {
+          "name": "model",
+          "type": "string",
+          "location": "query",
+          "description": "Vehicle model."
+        },
+        {
+          "name": "trim",
+          "type": "string",
+          "location": "query",
+          "description": "Vehicle trim."
+        },
+        {
+          "name": "year",
+          "type": "int",
+          "location": "query",
+          "description": "Model year."
+        },
+        {
+          "name": "price_range",
+          "type": "string",
+          "location": "query",
+          "description": "Price range in min-max format."
+        },
+        {
+          "name": "miles_range",
+          "type": "string",
+          "location": "query",
+          "description": "Mileage range in min-max format."
+        },
+        {
+          "name": "car_type",
+          "type": "string",
+          "location": "query",
+          "description": "Inventory condition."
+        },
+        {
+          "name": "rows",
+          "type": "int",
+          "location": "query",
+          "description": "Number of listings to return. MarketCheck active inventory search caps requests at 50 rows."
+        }
+      ]
+    }
+  ]
+}

@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from inventory_cli.filters import SearchFilters
+
 
 Condition = Literal["new", "used", "certified", "unknown"]
 AvailabilityConfidence = Literal["low", "medium", "high"]
@@ -37,3 +39,11 @@ class Listing(BaseModel):
     source: str
     availability_confidence: AvailabilityConfidence = "medium"
     last_seen_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class SavedSearch(BaseModel):
+    id: int | None = None
+    name: str
+    filters: SearchFilters
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    last_run_at: datetime | None = None

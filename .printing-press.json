@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-05-26T04:18:38.614279Z",
+  "printing_press_version": "4.16.0",
+  "api_name": "marketcheck-inventory",
+  "display_name": "Marketcheck Vehicle Inventory",
+  "cli_name": "marketcheck-inventory-pp-cli",
+  "owner": "joey-rodriguez",
+  "printer": "joeynyc",
+  "printer_name": "Joey Rodriguez",
+  "spec_path": "marketcheck-openapi.yaml",
+  "spec_format": "openapi3",
+  "spec_checksum": "sha256:65539b7eab9037c03dfc06530277095703b5201779e9d42d107b09832e3eef6e",
+  "run_id": "20260526-041838",
+  "description": "Narrow OpenAPI seed for the National Vehicle Inventory CLI.",
+  "mcp_binary": "marketcheck-inventory-pp-mcp",
+  "mcp_tool_count": 1,
+  "mcp_ready": "full",
+  "api_version": "0.1.0",
+  "auth_type": "api_key",
+  "auth_env_vars": [
+    "MARKETCHECK_API_KEY"
+  ]
+}

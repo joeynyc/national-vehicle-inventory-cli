@@ -1,0 +1,39 @@
+{
+  "manifest_version": "0.3",
+  "name": "marketcheck-inventory-pp-mcp",
+  "display_name": "Marketcheck Vehicle Inventory",
+  "version": "4.16.0",
+  "description": "Narrow OpenAPI seed for the National Vehicle Inventory CLI.",
+  "author": {
+    "name": "CLI Printing Press"
+  },
+  "license": "Apache-2.0",
+  "server": {
+    "type": "binary",
+    "entry_point": "bin/marketcheck-inventory-pp-mcp",
+    "mcp_config": {
+      "command": "${__dirname}/bin/marketcheck-inventory-pp-mcp",
+      "args": [],
+      "env": {
+        "MARKETCHECK_API_KEY": "${user_config.marketcheck_api_key}"
+      }
+    }
+  },
+  "user_config": {
+    "marketcheck_api_key": {
+      "type": "string",
+      "title": "MARKETCHECK_API_KEY",
+      "description": "Sets MARKETCHECK_API_KEY for the Marketcheck Vehicle Inventory MCP server.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "compatibility": {
+    "claude_desktop": ">=1.0.0",
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ]
+  }
+}

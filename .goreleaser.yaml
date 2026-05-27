@@ -1,0 +1,57 @@
+version: 2
+project_name: marketcheck-inventory-pp-cli
+changelog:
+  disable: true
+builds:
+  - id: marketcheck-inventory-pp-cli
+    main: ./cmd/marketcheck-inventory-pp-cli
+    binary: marketcheck-inventory-pp-cli
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w -X marketcheck-inventory-pp-cli/internal/cli.version={{ .Version }}
+    targets:
+      - darwin_amd64
+      - darwin_arm64
+      - linux_amd64
+      - linux_arm64
+      - windows_amd64
+      - windows_arm64
+  - id: marketcheck-inventory-pp-mcp
+    main: ./cmd/marketcheck-inventory-pp-mcp
+    binary: marketcheck-inventory-pp-mcp
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -s -w
+    targets:
+      - darwin_amd64
+      - darwin_arm64
+      - linux_amd64
+      - linux_arm64
+      - windows_amd64
+      - windows_arm64
+archives:
+  - id: marketcheck-inventory
+    ids:
+      - marketcheck-inventory-pp-cli
+      - marketcheck-inventory-pp-mcp
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+checksum:
+  name_template: checksums.txt
+homebrew_casks:
+  - name: marketcheck-inventory-pp-cli
+    ids:
+      - marketcheck-inventory
+    binaries:
+      - marketcheck-inventory-pp-cli
+      - marketcheck-inventory-pp-mcp
+    repository:
+      owner: joey-rodriguez
+      name: homebrew-tap
+    homepage: "https://github.com/joey-rodriguez/marketcheck-inventory-pp-cli"
+    description: "Narrow OpenAPI seed for the National Vehicle Inventory CLI."

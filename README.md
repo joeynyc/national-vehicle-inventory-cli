@@ -1,43 +1,94 @@
-# National Vehicle Inventory CLI
+# MarketCheck Inventory CLI
 
-Agent-first CLI for vehicle inventory intelligence across the United States.
+Agent-first vehicle inventory CLI generated with
+[CLI Printing Press](https://github.com/mvanhorn/cli-printing-press).
 
-The first target market is Chevrolet dealer inventory in New Jersey. The data model is national from day one, so the same CLI can expand to every state, ZIP radius search, and eventually every major make.
+The root project is now the production Go/Cobra CLI plus MCP server. The older
+Python/Typer implementation is preserved under `prototype/python/` as a
+reference prototype.
 
-## MVP
+## Quick Start
 
-- Search active listings by state, ZIP code, radius, model, trim, year, price, mileage, and condition.
-- Store listings locally in SQLite for fast agent queries and repeat analysis.
-- Normalize dealer, vehicle, VIN, price, mileage, source, and last-seen fields.
-- Keep provider integrations behind a small interface so MarketCheck, Auto.dev, OEM inventory, and dealer-site checks can be added without changing the CLI surface.
-- Report availability as confidence, not certainty. Dealer inventory can lag, so listings should show source and `last_seen_at`.
+```bash
+make build
+bin/marketcheck-inventory-pp-cli --help
+```
+
+Run a safe dry-run search without sending a request:
+
+```bash
+bin/marketcheck-inventory-pp-cli find \
+  --api-key test-key \
+  --zip 07030 \
+  --radius 100 \
+  --make Chevrolet \
+  --model Tahoe \
+  --rows 5 \
+  --dry-run \
+  --agent
+```
+
+For real MarketCheck requests:
+
+```bash
+bin/marketcheck-inventory-pp-cli auth setup
+bin/marketcheck-inventory-pp-cli auth set-token "<your-key>"
+bin/marketcheck-inventory-pp-cli doctor --json
+bin/marketcheck-inventory-pp-cli find --zip 07030 --radius 25 --make Chevrolet --model Tahoe --rows 5 --agent
+```
+
+To protect low-volume MarketCheck plans, reads are cache-first by default.
+Use `--refresh` only when you intentionally want a live API call, `--offline`
+to force cached/local data, and `--max-live-calls 0` in scripts that must not
+spend quota.
 
 ## Commands
 
+Core inventory commands:
+
 ```bash
-inventory find --state NJ --make Chevrolet --model Tahoe
-inventory find --zip 07030 --radius 100 --make Chevrolet --model "Silverado 1500" --max-price 55000
-inventory vin 1GCUDEED0PZ000000
-inventory dealers --state NJ --make Chevrolet
-inventory watch add --zip 08540 --radius 250 --make Chevrolet --model Corvette
+bin/marketcheck-inventory-pp-cli find --zip 07030 --radius 100 --make Chevrolet --model Tahoe --agent
+bin/marketcheck-inventory-pp-cli find --zip 07030 --radius 100 --make Chevrolet --model Tahoe --offline --agent
+bin/marketcheck-inventory-pp-cli find --zip 07030 --radius 100 --make Chevrolet --model Tahoe --refresh --agent
+bin/marketcheck-inventory-pp-cli vin 1GCUDEED0PZ000000 --json
+bin/marketcheck-inventory-pp-cli dealers --state NJ --json
+bin/marketcheck-inventory-pp-cli history 1GCUDEED0PZ000000 --json
+bin/marketcheck-inventory-pp-cli watch add --zip 07030 --radius 100 --make Chevrolet --model Tahoe --json
+bin/marketcheck-inventory-pp-cli watch run 1 --agent
+```
+
+Agent-native support:
+
+```bash
+bin/marketcheck-inventory-pp-cli agent-context --pretty
+bin/marketcheck-inventory-pp-cli which "search Tahoe inventory"
+```
+
+MCP server:
+
+```bash
+make build-mcp
+bin/marketcheck-inventory-pp-mcp -transport stdio
 ```
 
 ## Development
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-inventory --help
-pytest
+make test
+make build-all
+make verify
+make release-check
 ```
 
-## Data Sources
+`make verify` runs Go tests, builds the CLI and MCP binaries, proves the
+MarketCheck dry-run path, proves auth setup/token storage, and proves watch
+add/list/run. `make release-check` validates the GoReleaser packaging config;
+`make release-snapshot` builds local release archives when you need artifact
+proof.
 
-The initial scaffold ships with a local sample provider so the CLI can be developed and tested without API keys. Production providers should implement `InventoryProvider` in `inventory_cli/providers/base.py`.
+## Project Notes
 
-Likely provider order:
-
-1. MarketCheck or Auto.dev for normalized national inventory.
-2. Chevrolet official inventory as a second-source validator.
-3. Dealer website checks for high-confidence availability.
+- Printing Press adoption details: `docs/PRINTING_PRESS_ADOPTION.md`
+- OpenAPI seed used for generation: `docs/marketcheck-openapi.yaml`
+- Original MVP notes: `docs/MVP.md`
+- Python prototype: `prototype/python/`

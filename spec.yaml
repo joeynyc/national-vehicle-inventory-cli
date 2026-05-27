@@ -1,0 +1,201 @@
+openapi: 3.0.3
+info:
+  title: MarketCheck Vehicle Inventory API
+  version: 0.1.0
+  description: >
+    Narrow OpenAPI seed for the National Vehicle Inventory CLI. This spec focuses
+    on active vehicle inventory search, the first production workflow for the
+    CLI. It is intentionally scoped so CLI Printing Press generates the commands
+    that matter for dealer inventory intelligence instead of unrelated
+    MarketCheck batch products.
+servers:
+  - url: https://api.marketcheck.com
+security:
+  - ApiKeyQuery: []
+paths:
+  /v2/search/car/active:
+    get:
+      operationId: searchActiveCarInventory
+      summary: Search active car inventory
+      description: Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters.
+      tags:
+        - Inventory
+      parameters:
+        - $ref: "#/components/parameters/ApiKey"
+        - name: zip
+          in: query
+          schema:
+            type: string
+          description: ZIP code used as the search center.
+          example: "07030"
+        - name: radius
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+          description: Radius in miles from the ZIP code.
+          example: 100
+        - name: state
+          in: query
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 2
+          description: Dealer state abbreviation.
+          example: NJ
+        - name: make
+          in: query
+          schema:
+            type: string
+          description: Vehicle make.
+          example: Chevrolet
+        - name: model
+          in: query
+          schema:
+            type: string
+          description: Vehicle model.
+          example: Tahoe
+        - name: trim
+          in: query
+          schema:
+            type: string
+          description: Vehicle trim.
+          example: Z71
+        - name: year
+          in: query
+          schema:
+            type: integer
+            minimum: 1886
+          description: Model year.
+          example: 2024
+        - name: price_range
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9]*-[0-9]*$"
+          description: Price range in min-max format.
+          example: "50000-75000"
+        - name: miles_range
+          in: query
+          schema:
+            type: string
+            pattern: "^[0-9]*-[0-9]*$"
+          description: Mileage range in min-max format.
+          example: "0-5000"
+        - name: car_type
+          in: query
+          schema:
+            type: string
+            enum:
+              - new
+              - used
+              - certified
+              - unknown
+          description: Inventory condition.
+          example: new
+        - name: rows
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 25
+          description: Number of listings to return. MarketCheck active inventory search caps requests at 50 rows.
+      responses:
+        "200":
+          description: Active inventory search response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InventorySearchResponse"
+        "401":
+          description: Invalid or missing API key.
+        "403":
+          description: API key lacks access to this resource.
+        "429":
+          description: Rate limit or quota exceeded.
+components:
+  securitySchemes:
+    ApiKeyQuery:
+      type: apiKey
+      in: query
+      name: api_key
+  parameters:
+    ApiKey:
+      name: api_key
+      in: query
+      required: true
+      schema:
+        type: string
+      description: MarketCheck API key.
+  schemas:
+    InventorySearchResponse:
+      type: object
+      properties:
+        num_found:
+          type: integer
+        listings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Listing"
+    Listing:
+      type: object
+      required:
+        - vin
+      properties:
+        id:
+          type: string
+        vin:
+          type: string
+        stock_no:
+          type: string
+        price:
+          type: integer
+        miles:
+          type: integer
+        inventory_type:
+          type: string
+        last_seen_at_date:
+          type: string
+          format: date-time
+        vdp_url:
+          type: string
+          format: uri
+        build:
+          $ref: "#/components/schemas/Build"
+        dealer:
+          $ref: "#/components/schemas/Dealer"
+    Build:
+      type: object
+      properties:
+        year:
+          type: integer
+        make:
+          type: string
+        model:
+          type: string
+        trim:
+          type: string
+        exterior_color:
+          type: string
+        interior_color:
+          type: string
+    Dealer:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        city:
+          type: string
+        state:
+          type: string
+        zip:
+          type: string
+        phone:
+          type: string
+        website:
+          type: string
+          format: uri

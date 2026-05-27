@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "applied_at": "2026-05-26",
+  "base_run_id": "20260526-041838",
+  "base_printing_press_version": "4.16.0",
+  "patches": [
+    {
+      "id": "marketcheck-inventory-domain-surface",
+      "summary": "Added vehicle inventory commands and response handling on top of the generated MarketCheck CLI.",
+      "reason": "The generated API command needed a friendlier find alias, MarketCheck listings envelope unwrapping, VIN cache keys, and local inventory workflows.",
+      "files": [
+        "internal/cli/promoted_marketcheck-vehicle-inventory-search.go",
+        "internal/cli/domain_commands.go",
+        "internal/cli/data_source.go",
+        "internal/cli/helpers.go",
+        "internal/store/store.go"
+      ],
+      "validated_outcome": "make verify passes, including MarketCheck dry-run and watch dry-run proof."
+    },
+    {
+      "id": "remove-unavailable-agentcookie-integration",
+      "summary": "Removed the generated optional agentcookie secrets-bus lookup.",
+      "reason": "github.com/mvanhorn/agentcookie@v0.14.0-beta.1 was not reachable from this environment, and the integration was optional because credentials already load from MARKETCHECK_API_KEY and config.toml.",
+      "files": [
+        "go.mod",
+        "internal/config/config.go"
+      ],
+      "validated_outcome": "go mod tidy, go test ./..., and make verify pass without a replace directive or local stub.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Optional or reachable agentcookie integration in generated Printing Press CLIs",
+          "reason": "The generator should not emit an unreachable hard dependency for optional secrets-bus support."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/2334"
+    },
+    {
+      "id": "marketcheck-quota-release-hardening",
+      "summary": "Added quota-safe read controls, MarketCheck auth setup UX, fixture smoke tests, and release verification targets.",
+      "reason": "The free MarketCheck plan is low-volume, so the CLI needs explicit cache/offline/refresh controls and local proof paths before spending live API quota.",
+      "files": [
+        "internal/cli/root.go",
+        "internal/cli/auth.go",
+        "internal/cli/marketcheck_dogfood_test.go",
+        "internal/cli/testdata/marketcheck_active_search.json",
+        "Makefile",
+        "README.md",
+        "docs/PRINTING_PRESS_ADOPTION.md"
+      ],
+      "validated_outcome": "go test ./... and make verify prove dry-run, auth setup/token storage, watch dry-run, fixture-backed parsing, and quota guard behavior."
+    }
+  ]
+}
