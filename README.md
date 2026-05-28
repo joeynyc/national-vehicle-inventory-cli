@@ -226,8 +226,10 @@ The free Auto.dev tier is low-volume, so `sync` once and query the local cache f
 | `--data-source auto` | Live with local fallback when the API is unreachable (default). |
 | `--no-cache` | Bypass the on-disk HTTP response cache for this call. |
 
-`sync --max-pages N` controls how many pages a sync pulls (each page is up to 100
-listings). Keep it small on the free tier; `--max-pages 0` means unlimited.
+`sync --max-pages N` controls how many pages a sync pulls (default `5`, each page
+up to 100 listings); `--max-pages 0` means unlimited. `listings search-vehicle --all`
+pages through every result for a query (capped at 25 pages to protect the free tier) —
+prefer a narrow query when using it.
 
 ---
 

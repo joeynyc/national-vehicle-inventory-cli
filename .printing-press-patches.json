@@ -18,7 +18,7 @@
         "internal/store/store.go",
         "internal/store/extras.go"
       ],
-      "validated_outcome": "make verify passes, and live smoke tests against the real Auto.dev API confirmed: search returns unwrapped listings; --select dotted paths work; sync --max-pages 3 paged through 300 records (was capped at ~1 page); a live search alone (no sync) populated the VIN cache, a price snapshot, and the dealer rollup; retailListing.used=false is sent while an unset boolean is omitted."
+      "validated_outcome": "make verify passes, and live smoke tests against the real Auto.dev API confirmed: search returns unwrapped listings; --select dotted paths work; sync --max-pages 3 paged through 300 records (was capped at ~1 page); a live search alone (no sync) populated the VIN cache, a price snapshot, and the dealer rollup; retailListing.used=false is sent while an unset boolean is omitted. The sync --max-pages default was lowered from 100 to 5 to protect the free tier, and listings search-vehicle --all was wired for page-based pagination — Auto.dev's links.next is always present (even past the last page), so --all terminates on a short page (fewer items than the page limit) and is capped at 25 pages; verified --all returns exactly 33 results in 1 page for a 33-result query."
     }
   ]
 }

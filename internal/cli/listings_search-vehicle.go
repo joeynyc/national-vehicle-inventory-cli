@@ -74,7 +74,7 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 			if cmd.Flags().Changed("include-unpriced") {
 				params["includeUnpriced"] = fmt.Sprintf("%v", flagIncludeUnpriced)
 			}
-			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, params, nil, flagAll, "", "", "")
+			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, params, nil, flagAll, "page", "", "")
 			if err != nil {
 				return classifyAPIError(err)
 			}

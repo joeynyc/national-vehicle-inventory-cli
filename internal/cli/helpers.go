@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -264,6 +265,10 @@ func paginatedGet(c interface {
 		return c.GetWithHeaders(path, clean, headers)
 	}
 
+	// PATCH (domain-commands-autodev): cap --all so a broad query can't drain
+	// the free Auto.dev tier in one command (each page is one API call).
+	const maxAllPages = 25
+
 	// Fetch all pages
 	var allItems []json.RawMessage
 	page := 0
@@ -287,6 +292,7 @@ func paginatedGet(c interface {
 		} else {
 			// Response is an object - look for array inside
 			var obj map[string]json.RawMessage
+			itemsThisPage := 0
 			if json.Unmarshal(data, &obj) == nil {
 				// Try common data fields
 				for _, field := range []string{"data", "items", "results", "messages", "members", "values"} {
@@ -294,6 +300,7 @@ func paginatedGet(c interface {
 						var nested []json.RawMessage
 						if json.Unmarshal(arr, &nested) == nil {
 							allItems = append(allItems, nested...)
+							itemsThisPage = len(nested)
 							break
 						}
 					}
@@ -317,6 +324,27 @@ func paginatedGet(c interface {
 						if json.Unmarshal(moreRaw, &more) == nil && more {
 							continue
 						}
+					}
+				}
+
+				// PATCH (domain-commands-autodev): page-based pagination for
+				// APIs (Auto.dev) that expose links.next instead of a cursor
+				// token or has_more field. Reuses the same extractor sync uses.
+				//
+				// Auto.dev's links.next is ALWAYS present (even past the last
+				// page, where it returns an empty data array), so it can't
+				// signal "more pages." A short page — fewer items than the
+				// requested limit — is the real end-of-results marker.
+				if cursorParam != "" {
+					pageLimit, _ := strconv.Atoi(clean["limit"])
+					lastPage := itemsThisPage == 0 || (pageLimit > 0 && itemsThisPage < pageLimit)
+					if next, more := extractPaginationFromEnvelope(obj, cursorParam); !lastPage && more && next != "" {
+						if page >= maxAllPages {
+							fmt.Fprintf(os.Stderr, "warning: --all stopped at %d pages to limit API usage; narrow the query or use 'sync --max-pages N'\n", page)
+							break
+						}
+						clean[cursorParam] = next
+						continue
 					}
 				}
 			}
