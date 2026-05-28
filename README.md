@@ -21,7 +21,7 @@ so you can find cars by location, make, model, price, and mileage without spendi
 
 ## Demo
 
-<video src="docs/assets/national-vehicle-inventory-demo-30fps.mp4" controls title="National Vehicle Inventory CLI terminal demo"></video>
+[![National Vehicle Inventory CLI terminal demo](docs/assets/national-vehicle-inventory-demo.gif)](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
 
 [Watch the 30 fps MP4 demo](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
 
