@@ -15,18 +15,9 @@ so you can find cars by location, make, model, price, and mileage without spendi
 
 ![National Vehicle Inventory CLI launch visual](docs/assets/national-vehicle-inventory-launch.png)
 
+[![Terminal demo](docs/assets/national-vehicle-inventory-demo.gif)](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
+
 </div>
-
----
-
-## Demo
-
-[![National Vehicle Inventory CLI terminal demo](docs/assets/national-vehicle-inventory-demo.gif)](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
-
-[Watch the 30 fps MP4 demo](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
-
-The demo runs the CLI against a local Auto.dev-compatible endpoint so it shows the
-real command flow without spending API quota or exposing credentials.
 
 ---
 
@@ -42,33 +33,13 @@ $ autodev-inventory-pp-cli listings search-vehicle \
 ```
 
 Search live dealer listings, look up a VIN, roll up the dealers in your area, track a
-vehicle's price over time, and save searches you run again later — all from one binary,
-with a local SQLite cache so repeat queries don't burn your API quota.
-
-### Highlights
+vehicle's price over time, and save searches you run again — all from one binary, with a
+local SQLite cache so repeat queries don't burn your API quota.
 
 - 🆓 **Free to run** — Auto.dev's Starter tier gives 1,000 calls/month at no cost.
 - 🤖 **Agent-native** — `--json`, `--select`, `--agent`, typed exit codes, and an MCP server. No prompts, ever.
-- 💾 **Offline-first cache** — `sync` once, then query `vin`, `dealers`, and `history` with zero API calls.
+- 💾 **Cache-first** — `sync` once, then query `vin`, `dealers`, and `history` offline, for free.
 - 📈 **Price history** — every sync snapshots listings by VIN so you can see what moved.
-- 🛡️ **Quota-safe by design** — `sync` once, then `--data-source local` reads the cache for free; `--max-pages` bounds how much a sync pulls.
-
----
-
-## Table of contents
-
-- [Install](#install)
-- [Demo](#demo)
-- [Quick start](#quick-start)
-- [Commands](#commands)
-- [Inventory workflows](#inventory-workflows)
-- [Output formats](#output-formats)
-- [Use with AI agents](#use-with-ai-agents)
-- [Quota-friendly reads](#quota-friendly-reads)
-- [Configuration](#configuration)
-- [Troubleshooting](#troubleshooting)
-- [How it's built](#how-its-built)
-- [License](#license)
 
 ---
 
@@ -82,38 +53,21 @@ cd national-vehicle-inventory-cli
 make build-all       # -> bin/autodev-inventory-pp-cli and bin/autodev-inventory-pp-mcp
 ```
 
-Then put `bin/` on your `PATH`, or run `make install` to drop the CLI in `$(go env GOPATH)/bin`.
-
-> The examples below use the binary name `autodev-inventory-pp-cli`. If you haven't installed
-> it to your `PATH`, prefix commands with `bin/`.
+Put `bin/` on your `PATH`, or run `make install` to drop the CLI in `$(go env GOPATH)/bin`.
+Examples below assume it's on your `PATH`; otherwise prefix commands with `bin/`.
 
 ---
 
 ## Quick start
 
-**1. Get a free API key** at [auto.dev](https://www.auto.dev/) (Starter plan, no card required).
-
-**2. Store your credentials** — via env var:
-
 ```bash
-export AUTO_DEV_VEHICLE_TOKEN="your-key-here"
-```
+# 1. Get a free key at https://www.auto.dev (Starter plan, no card), then store it:
+export AUTO_DEV_VEHICLE_TOKEN="your-key-here"   # or: autodev-inventory-pp-cli auth set-token your-key-here
 
-…or save it to the config file:
-
-```bash
-autodev-inventory-pp-cli auth set-token your-key-here
-```
-
-**3. Check everything is wired up:**
-
-```bash
+# 2. Check auth + connectivity
 autodev-inventory-pp-cli doctor
-```
 
-**4. Run your first search:**
-
-```bash
+# 3. Run your first search
 autodev-inventory-pp-cli listings search-vehicle \
   --zip 07030 --distance 100 --vehicle-make Chevrolet --vehicle-model Tahoe --limit 5 --agent
 ```
@@ -135,19 +89,12 @@ autodev-inventory-pp-cli listings search-vehicle \
 | `export` / `import` | Move synced data to/from JSONL. |
 | `doctor` | Verify config, credentials, and API connectivity. |
 | `auth` | Manage your Auto.dev token (`set-token`, `status`, `logout`). |
-| `agent-context` / `which` | Machine-readable capability discovery for agents. |
 
 Run `autodev-inventory-pp-cli <command> --help` for the full flag list of any command.
 
----
-
-## Inventory workflows
+### Cache & saved searches
 
 ```bash
-# Search live dealer listings (the headline command)
-autodev-inventory-pp-cli listings search-vehicle \
-  --zip 07030 --distance 100 --vehicle-make Chevrolet --vehicle-model Tahoe --limit 20 --agent
-
 # Hydrate the local cache once, then query it for free
 autodev-inventory-pp-cli sync
 autodev-inventory-pp-cli vin 1GNS6TKL1TR119960 --json       # cached listing by VIN
@@ -156,7 +103,6 @@ autodev-inventory-pp-cli history 1GNS6TKL1TR119960 --json    # price/availabilit
 
 # Save a search and re-run it later
 autodev-inventory-pp-cli watch add --zip 07030 --distance 100 --make Chevrolet --model Tahoe --json
-autodev-inventory-pp-cli watch list --json
 autodev-inventory-pp-cli watch run 1 --agent
 ```
 
@@ -165,15 +111,12 @@ autodev-inventory-pp-cli watch run 1 --agent
 ## Output formats
 
 ```bash
-# Human-readable table (default in a terminal; JSON when piped)
-autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet
-
-# JSON for scripts and agents
+# JSON for scripts and agents (default is a human table in a terminal)
 autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet --json
 
-# Narrow nested fields with dotted --select paths (best for agents — small payloads)
+# Narrow nested fields with dotted --select paths (small payloads, best for agents)
 autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet --json \
-  --select vin,vehicle.year,vehicle.make,vehicle.model,retailListing.price,retailListing.miles,retailListing.dealer,retailListing.state
+  --select vin,vehicle.year,vehicle.make,vehicle.model,retailListing.price,retailListing.miles,retailListing.dealer
 
 # Preview the request without sending it
 autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet --dry-run
@@ -182,56 +125,41 @@ autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chev
 autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet --agent
 ```
 
-> **Tip:** listing data is nested under `vehicle.*` and `retailListing.*`. Use `--select`
-> with dotted paths for compact output — `--compact` keeps only flat top-level fields (like `vin`).
+> **Tip:** listing data is nested under `vehicle.*` and `retailListing.*`. Use `--select` with
+> dotted paths for compact output — `--compact` keeps only flat top-level fields (like `vin`).
 
 ---
 
 ## Use with AI agents
-
-This CLI is built for AI agent consumption:
 
 - **Non-interactive** — never prompts; every input is a flag.
 - **Pipeable** — `--json` to stdout, errors to stderr.
 - **Filterable** — `--select` returns only the fields you ask for.
 - **Previewable** — `--dry-run` shows the request without sending it.
 - **Read-only** — it does not create, update, delete, or mutate remote data.
-- **Discoverable** — `agent-context` and `which "<capability>"` describe the CLI to an agent at runtime.
+- **Discoverable** — `agent-context` and `which "<capability>"` describe the CLI at runtime.
 
 Exit codes: `0` success · `2` usage · `3` not found · `4` auth · `5` API · `7` rate limited · `10` config.
 
-### MCP server (Claude Desktop / Claude Code)
+### MCP server
 
 The repo also builds an MCP server (`autodev-inventory-pp-mcp`) that exposes every command as a tool.
 
 ```bash
 make build-mcp        # -> bin/autodev-inventory-pp-mcp
-```
 
-Register it with Claude Code:
-
-```bash
+# Claude Code:
 claude mcp add autodev-inventory "$(pwd)/bin/autodev-inventory-pp-mcp" -e AUTO_DEV_VEHICLE_TOKEN=your-key-here
 ```
 
-Or add it to your Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "autodev-inventory": {
-      "command": "/absolute/path/to/bin/autodev-inventory-pp-mcp",
-      "env": { "AUTO_DEV_VEHICLE_TOKEN": "your-key-here" }
-    }
-  }
-}
-```
+For Claude Desktop, add it under `mcpServers` in `claude_desktop_config.json` with the absolute
+binary path and `AUTO_DEV_VEHICLE_TOKEN` in `env`.
 
 ---
 
 ## Quota-friendly reads
 
-The free Auto.dev tier is low-volume, so `sync` once and query the local cache for free:
+The free tier is low-volume, so `sync` once and read the local cache:
 
 | Flag | Effect |
 |---|---|
@@ -240,11 +168,10 @@ The free Auto.dev tier is low-volume, so `sync` once and query the local cache f
 | `--data-source auto` | Live with local fallback when the API is unreachable (default). |
 | `--no-cache` | Bypass the on-disk HTTP response cache for this call. |
 
-`sync --max-pages N` controls how many pages a sync pulls (default `5`); `--max-pages 0`
-means unlimited. Each page requests up to `--limit` results — the API may return fewer
-on lower tiers, and sync keeps paging (by the reported total) until the data is exhausted
-or the page cap is hit. `listings search-vehicle --all` pages through every result for a
-query (capped at 25 pages to protect the free tier) — prefer a narrow query when using it.
+`sync --max-pages N` bounds how many pages a sync pulls (default `5`; `0` = unlimited). Each page
+requests up to `--limit` results; the API may return fewer on lower tiers, and sync keeps paging by
+the reported total until exhausted or the cap is hit. `search-vehicle --all` pages through every
+match for a query (capped at 25 pages) — prefer a narrow query.
 
 ---
 
@@ -257,35 +184,21 @@ query (capped at 25 pages to protect the free tier) — prefer a narrow query wh
 | **Local cache** | `~/.local/share/autodev-inventory-pp-cli/data.db` (SQLite) |
 | **Base URL override** | `AUTODEV_INVENTORY_BASE_URL` (defaults to `https://api.auto.dev`) |
 
-See [`.env.example`](.env.example) for a starting point.
-
 ---
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| **Auth errors (exit 4)** | Run `doctor`; confirm `echo $AUTO_DEV_VEHICLE_TOKEN` is set, or re-run `auth set-token`. |
-| **Empty results from `vin`/`dealers`/`history`** | Run `sync` first — these read the local cache. |
-| **`dealers --state` returns fewer rows than expected** | Auto.dev sometimes omits `retailListing.state`; rows without it are skipped by the state filter. |
-| **Rate limited (exit 7)** | You've hit the free-tier ceiling. Use `--data-source local` or wait for the monthly reset. |
-
----
-
-## How it's built
-
-Scaffolded with [CLI Printing Press](https://github.com/mvanhorn/cli-printing-press) from an
-OpenAPI seed ([`docs/autodev-openapi.yaml`](docs/autodev-openapi.yaml)), then extended with
-hand-built inventory commands (`vin`, `dealers`, `history`, `watch`) and a per-VIN snapshot
-store. Local customizations are tracked in
-[`.printing-press-patches.json`](.printing-press-patches.json); see [`AGENTS.md`](AGENTS.md)
-for the contributor contract.
-
-Listing data comes from the [Auto.dev Vehicle Listings API](https://docs.auto.dev/v2/products/vehicle-listings).
-This project is not affiliated with or endorsed by Auto.dev.
+| **Auth errors (exit 4)** | Run `doctor`; confirm `$AUTO_DEV_VEHICLE_TOKEN` is set, or re-run `auth set-token`. |
+| **Empty `vin`/`dealers`/`history`** | Run `sync` first — these read the local cache. |
+| **`dealers --state` returns few rows** | Auto.dev sometimes omits `retailListing.state`; rows without it are skipped by the filter. |
+| **Rate limited (exit 7)** | Free-tier ceiling hit. Use `--data-source local` or wait for the monthly reset. |
 
 ---
 
 ## License
 
-[Apache-2.0](LICENSE) © Joey Rodriguez
+[Apache-2.0](LICENSE) © Joey Rodriguez. Listing data from the
+[Auto.dev Vehicle Listings API](https://docs.auto.dev/v2/products/vehicle-listings);
+this project is not affiliated with or endorsed by Auto.dev.
