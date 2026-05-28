@@ -36,7 +36,7 @@ func RegisterTools(s *server.MCPServer) {
 	)
 	s.AddTool(
 		mcplib.NewTool("listings_search-vehicle",
-			mcplib.WithDescription("Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free Starter plan the API caps page size at 20 even if a larger limit is requested. Optional: zip, distance (default: 50), vehicle.make (plus 15 more). Returns array of Listing."),
+			mcplib.WithDescription("Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. Optional: zip, distance (default: 50), vehicle.make (plus 15 more). Returns array of Listing."),
 			mcplib.WithString("zip", mcplib.Description("5-digit ZIP code used as the search center.")),
 			mcplib.WithString("distance", mcplib.Description("Radius in miles from the ZIP code.")),
 			mcplib.WithString("vehicle.make", mcplib.Description("Vehicle make display name. Comma-separate for multiple (e.g. Ford,Toyota).")),
@@ -54,7 +54,7 @@ func RegisterTools(s *server.MCPServer) {
 			mcplib.WithString("includes", mcplib.Description("Add server-computed extras. 'total' adds a top-level total count; 'facets' adds facet data.")),
 			mcplib.WithString("includeUnpriced", mcplib.Description("Include listings that have no price.")),
 			mcplib.WithString("page", mcplib.Description("1-based page number.")),
-			mcplib.WithString("limit", mcplib.Description("Results per page. Starter plan caps this at 20 regardless of requested value.")),
+			mcplib.WithString("limit", mcplib.Description("Results per page (1-100 requested; the API may return fewer on lower tiers).")),
 			mcplib.WithReadOnlyHintAnnotation(true),
 			mcplib.WithDestructiveHintAnnotation(false),
 			mcplib.WithOpenWorldHintAnnotation(true),
@@ -281,7 +281,7 @@ func handleContext(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToo
 		},
 		"query_tips": []string{
 			"Pagination uses cursor-based paging. Pass after parameter for subsequent pages.",
-			"Control page size with the limit parameter (default 100).",
+			"Control page size with the limit parameter (default 20); use sync or --all to fetch more.",
 			"Use the sql tool for ad-hoc analysis on synced data. Run sync first to populate the local database.",
 			"Use the search tool for full-text search across all synced resources. Faster than iterating list endpoints.",
 			"Prefer sql/search over repeated API calls when the data is already synced.",

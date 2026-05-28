@@ -8,7 +8,7 @@ metadata: '{"openclaw":{"requires":{"bins":["autodev-inventory-pp-cli"]},"instal
 
 # Autodev Inventory — Printing Press CLI
 
-OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage, dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month, 20 results/page on Starter). Auth is a Bearer token in the Authorization header. This spec is scoped to active listing search and single-VIN lookup, the first production workflow for the CLI.
+OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage, dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month on the free Starter tier). Auth is a Bearer token in the Authorization header. This spec is scoped to active listing search and single-VIN lookup, the first production workflow for the CLI.
 
 ## When Not to Use This CLI
 

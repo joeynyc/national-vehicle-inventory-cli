@@ -6,7 +6,7 @@ info:
     OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev
     Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage,
     dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month,
-    20 results/page on Starter). Auth is a Bearer token in the Authorization
+ free Starter tier). Auth is a Bearer token in the Authorization
     header. This spec is scoped to active listing search and single-VIN lookup,
     the first production workflow for the CLI.
 servers:
@@ -20,8 +20,8 @@ paths:
       summary: Search vehicle listings
       description: >
         Search active dealer vehicle listings by location, vehicle attributes,
-        price, mileage, and condition. On the free Starter plan the API caps
-        page size at 20 even if a larger limit is requested.
+        price, mileage, and condition. The API may return
+        fewer results per page on lower tiers; sync and --all page through the full set.
       tags:
         - Listings
       parameters:

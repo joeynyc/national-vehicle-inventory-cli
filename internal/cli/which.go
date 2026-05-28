@@ -28,8 +28,48 @@ type whichEntry struct {
 // `--help`; `which` exists to resolve a natural-language capability
 // query to one of the commands the skill says matter most.
 var whichIndex = []whichEntry{
-	{Command: "listings get-by-vin", Description: "Fetch the active listing matching a specific 17-character VIN.", Group: "listings"},
-	{Command: "listings search-vehicle", Description: "Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free Starter plan the API caps page size at 20 even if a larger limit is requested.", Group: "listings"},
+	{
+		Command:      "listings search-vehicle",
+		Description:  "Search active dealer vehicle listings by location, make, model, year, price, mileage, and condition. Use --all to page through every match.",
+		Group:        "search",
+		WhyItMatters: "The primary command — start here to find cars for sale near a ZIP.",
+	},
+	{
+		Command:      "listings get-by-vin",
+		Description:  "Fetch the current live listing for a specific 17-character VIN.",
+		Group:        "lookup",
+		WhyItMatters: "Use when you already have a VIN and want fresh dealer and price data.",
+	},
+	{
+		Command:      "vin",
+		Description:  "Show a cached listing by VIN from the local store, no API call.",
+		Group:        "lookup",
+		WhyItMatters: "Quota-free offline lookup after a sync or a prior search.",
+	},
+	{
+		Command:      "dealers",
+		Description:  "List unique dealers from cached listings, filterable by make, model, and state.",
+		Group:        "analysis",
+		WhyItMatters: "See which dealers carry a make or model in an area.",
+	},
+	{
+		Command:      "history",
+		Description:  "Show price and availability snapshots for a VIN over time.",
+		Group:        "analysis",
+		WhyItMatters: "Track whether a listing's price has moved across syncs.",
+	},
+	{
+		Command:      "watch",
+		Description:  "Save inventory searches and re-run them on demand.",
+		Group:        "saved-search",
+		WhyItMatters: "Monitor a saved search (ZIP/make/model) without retyping filters.",
+	},
+	{
+		Command:      "sync",
+		Description:  "Pull listings into the local SQLite store for offline search and analysis.",
+		Group:        "data",
+		WhyItMatters: "Run once to power vin, dealers, and history without spending API calls.",
+	},
 }
 
 // whichMatch pairs an index entry with its ranking score for a query.
@@ -115,6 +155,22 @@ func whichScoreEntry(e whichEntry, query string, qTokens []string) int {
 	if strings.Contains(desc, query) {
 		score += 2
 	}
+	// PATCH (domain-commands-autodev): per-token match across description and
+	// why-it-matters, so multi-word natural-language queries ("track price
+	// over time", "list dealers near me") match even when the full phrase
+	// isn't a contiguous substring. Capped so it can't outweigh an exact
+	// command-token hit.
+	hay := desc + " " + strings.ToLower(e.WhyItMatters)
+	tokenHits := 0
+	for _, qt := range qTokens {
+		if len(qt) >= 3 && strings.Contains(hay, qt) {
+			tokenHits++
+		}
+	}
+	if tokenHits > 2 {
+		tokenHits = 2
+	}
+	score += tokenHits
 	// Group tag match.
 	if group != "" {
 		for _, qt := range qTokens {
