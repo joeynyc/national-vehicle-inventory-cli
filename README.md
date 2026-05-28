@@ -13,7 +13,20 @@ so you can find cars by location, make, model, price, and mileage without spendi
 [![Free tier](https://img.shields.io/badge/free%20tier-1%2C000%20calls%2Fmo-2ea043.svg)](https://www.auto.dev/)
 [![Agent-ready](https://img.shields.io/badge/agent--ready-MCP%20%7C%20JSON-8957e5.svg)](#use-with-ai-agents)
 
+![National Vehicle Inventory CLI launch visual](docs/assets/national-vehicle-inventory-launch.png)
+
 </div>
+
+---
+
+## Demo
+
+<video src="docs/assets/national-vehicle-inventory-demo-30fps.mp4" controls title="National Vehicle Inventory CLI terminal demo"></video>
+
+[Watch the 30 fps MP4 demo](docs/assets/national-vehicle-inventory-demo-30fps.mp4)
+
+The demo runs the CLI against a local Auto.dev-compatible endpoint so it shows the
+real command flow without spending API quota or exposing credentials.
 
 ---
 
@@ -45,6 +58,7 @@ with a local SQLite cache so repeat queries don't burn your API quota.
 ## Table of contents
 
 - [Install](#install)
+- [Demo](#demo)
 - [Quick start](#quick-start)
 - [Commands](#commands)
 - [Inventory workflows](#inventory-workflows)
