@@ -16,9 +16,9 @@ Any change beyond what the generator produced must be recorded in `.printing-pre
 (an index of customizations and why — not a copy of the diff). See `AGENTS.md` for the patch
 manifest schema and `deferred_to_upstream` convention.
 
-This repo was previously generated against the paid MarketCheck API and migrated to Auto.dev;
-the old seed (`docs/marketcheck-openapi.yaml`) is kept for history. The live spec is
-`docs/autodev-openapi.yaml`. A Python/Typer prototype under `prototype/python/` is reference only.
+This repo was previously generated against the paid MarketCheck API and migrated to Auto.dev
+(see git history for the old MarketCheck seed and Python/Typer prototype). The live spec is
+`docs/autodev-openapi.yaml`.
 
 ## Commands
 
@@ -117,4 +117,4 @@ use the existing `usageErr`/`notFoundErr`/`authErr`/`apiErr`/`configErr`/`rateLi
 
 - `AGENTS.md` — local operating contract + `.printing-press-patches.json` schema.
 - `SKILL.md`, `README.md` — install, auth, and command guidance.
-- `docs/autodev-openapi.yaml` (live spec), `docs/PRINTING_PRESS_ADOPTION.md`, `docs/MVP.md`.
+- `docs/autodev-openapi.yaml` (live spec), `docs/MVP.md` (product plan).
