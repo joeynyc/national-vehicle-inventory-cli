@@ -167,6 +167,24 @@ func writeThroughCache(ctx context.Context, resourceType string, data json.RawMe
 	}
 	defer db.Close()
 
+	// PATCH (domain-commands-autodev): listings are keyed by VIN (not "id"),
+	// and the typed table + price-history snapshots only populate through the
+	// UpsertBatch path (resourceIDFieldOverrides + upsertListingsTx). Route
+	// listings there so a live search/get-by-vin makes `vin`, `dealers`, and
+	// `history` work without a separate `sync`. The generic id-based path
+	// below would silently store nothing.
+	if resourceType == "listings" {
+		body := extractResponseData(data)
+		var arr []json.RawMessage
+		if json.Unmarshal(body, &arr) != nil {
+			arr = []json.RawMessage{body} // single listing (get-by-vin)
+		}
+		if len(arr) > 0 {
+			_, _, _ = db.UpsertBatch("listings", arr)
+		}
+		return
+	}
+
 	// Collect items to upsert from various response shapes
 	var items []json.RawMessage
 

@@ -45,7 +45,7 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 			}
 
 			path := "/listings"
-			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, map[string]string{
+			params := map[string]string{
 				"zip": fmt.Sprintf("%v", flagZip),
 				"distance": fmt.Sprintf("%v", flagDistance),
 				"vehicle.make": fmt.Sprintf("%v", flagVehicleMake),
@@ -56,15 +56,25 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 				"vehicle.fuel": fmt.Sprintf("%v", flagVehicleFuel),
 				"retailListing.price": fmt.Sprintf("%v", flagRetailListingPrice),
 				"retailListing.miles": fmt.Sprintf("%v", flagRetailListingMiles),
-				"retailListing.used": fmt.Sprintf("%v", flagRetailListingUsed),
-				"retailListing.cpo": fmt.Sprintf("%v", flagRetailListingCpo),
 				"retailListing.state": fmt.Sprintf("%v", flagRetailListingState),
 				"sort": fmt.Sprintf("%v", flagSort),
 				"includes": fmt.Sprintf("%v", flagIncludes),
-				"includeUnpriced": fmt.Sprintf("%v", flagIncludeUnpriced),
 				"page": fmt.Sprintf("%v", flagPage),
 				"limit": fmt.Sprintf("%v", flagLimit),
-			}, nil, flagAll, "", "", "")
+			}
+			// PATCH (domain-commands-autodev): only send boolean filters when
+			// the user explicitly set them, so the default (unset) does not
+			// silently filter — and an explicit =false (e.g. new cars) is sent.
+			if cmd.Flags().Changed("retail-listing-used") {
+				params["retailListing.used"] = fmt.Sprintf("%v", flagRetailListingUsed)
+			}
+			if cmd.Flags().Changed("retail-listing-cpo") {
+				params["retailListing.cpo"] = fmt.Sprintf("%v", flagRetailListingCpo)
+			}
+			if cmd.Flags().Changed("include-unpriced") {
+				params["includeUnpriced"] = fmt.Sprintf("%v", flagIncludeUnpriced)
+			}
+			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, params, nil, flagAll, "", "", "")
 			if err != nil {
 				return classifyAPIError(err)
 			}

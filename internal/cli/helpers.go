@@ -249,10 +249,13 @@ func replacePathParam(path, name, value string) string {
 func paginatedGet(c interface {
 	GetWithHeaders(path string, params map[string]string, headers map[string]string) (json.RawMessage, error)
 }, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam, nextCursorPath, hasMoreField string) (json.RawMessage, error) {
-	// Clean zero-value params
+	// Clean zero-value params. PATCH (domain-commands-autodev): keep "false"
+	// so explicitly-set boolean filters (e.g. retailListing.used=false → new
+	// cars) reach the API. Callers gate booleans on Changed() so an unset
+	// boolean never appears here as a spurious "false".
 	clean := map[string]string{}
 	for k, v := range params {
-		if v != "" && v != "0" && v != "false" {
+		if v != "" && v != "0" {
 			clean[k] = v
 		}
 	}

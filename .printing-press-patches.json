@@ -6,17 +6,19 @@
   "patches": [
     {
       "id": "domain-commands-autodev",
-      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table, Auto.dev envelope unwrapping, and vin in the compact allowlist, on top of the generated Auto.dev CLI.",
-      "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*). Auto.dev wraps results in a {data:[...], links, total, ...} envelope that the generated live search path did not unwrap (it printed the whole envelope), and the generic --compact allowlist dropped every listing field, so vin was added to it.",
+      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table on top of the generated Auto.dev CLI, and adapted the generated foundation to Auto.dev's page-based, enveloped API: data[] unwrapping, page-based pagination via links.next, VIN-keyed live read-through caching, explicit boolean filters, and vin in the compact allowlist.",
+      "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*). Several generator assumptions did not fit Auto.dev: (1) results are wrapped in {data:[...], links, total, ...}, which the live search path printed verbatim instead of unwrapping; (2) pagination is page-based with a links.next URL, but the generator defaulted to cursor/after, so sync and --all stopped after page 1; (3) live read-through caching only stored items with an id field, but listings key on vin and snapshots only fire via upsertListingsTx, so live results did not power vin/history/dealers; (4) the request-cleaning layer dropped boolean false, so retailListing.used=false (new cars) could not be sent; (5) the generic --compact allowlist dropped every listing field.",
       "files": [
         "internal/cli/domain_commands.go",
         "internal/cli/root.go",
         "internal/cli/helpers.go",
         "internal/cli/listings_search-vehicle.go",
+        "internal/cli/sync.go",
+        "internal/cli/data_source.go",
         "internal/store/store.go",
         "internal/store/extras.go"
       ],
-      "validated_outcome": "make verify passes, and a live smoke test against the real Auto.dev API confirmed: search returns unwrapped listings, --select dotted paths work, sync stored 100 records, dealers returned 22 dealers, vin found a cached listing, and history returned a recorded snapshot."
+      "validated_outcome": "make verify passes, and live smoke tests against the real Auto.dev API confirmed: search returns unwrapped listings; --select dotted paths work; sync --max-pages 3 paged through 300 records (was capped at ~1 page); a live search alone (no sync) populated the VIN cache, a price snapshot, and the dealer rollup; retailListing.used=false is sent while an unset boolean is omitted."
     }
   ]
 }

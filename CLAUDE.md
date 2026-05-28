@@ -66,8 +66,8 @@ Two `main`s in `cmd/`, both thin: the CLI calls `cli.Execute()`; the MCP server 
 
 - **`internal/cli/`** — the Cobra tree. `root.go` builds it: `rootFlags` holds the persistent
   flags, and `PersistentPreRunE` is where cross-cutting flag logic lives (profile application,
-  `--agent` expansion, `--deliver` sink setup, and the `--refresh`/`--offline`/`--data-source`/
-  `--max-live-calls` reconciliation). Spec-derived endpoint commands are in `listings*.go`.
+  `--agent` expansion, `--deliver` sink setup, and `--data-source` selection). Spec-derived
+  endpoint commands are in `listings*.go`.
   `domain_commands.go` holds the hand-built `vin`/`dealers`/`history`/`watch` commands (a documented
   patch — they're registered in `root.go` and have no DO-NOT-EDIT header). `helpers.go` defines the
   structured exit-code error wrappers.
@@ -89,13 +89,15 @@ Two `main`s in `cmd/`, both thin: the CLI calls `cli.Execute()`; the MCP server 
 
 ### Quota-protective read model
 
-The free Auto.dev tier is low-volume, so the flag reconciliation in `root.go`'s `PersistentPreRunE`
-is the contract:
-- `--refresh` → forces a live read (`no-cache` + `data-source=live`).
-- `--offline` → local cached data only (`data-source=local`); never calls the API.
-- `--max-live-calls 0` → blocks live calls (errors unless `--offline`/`--dry-run`); use in scripts
-  that must not spend quota. Default `-1` is unlimited.
-- `--refresh` and `--offline` together is an error.
+The free Auto.dev tier is low-volume, so the local SQLite cache is the quota lever:
+- `--data-source auto` (default) → live with local fallback when the API is unreachable.
+- `--data-source local` → cached data only; never calls the API.
+- `--data-source live` → always calls the API.
+- `--no-cache` → bypass the on-disk HTTP response cache for this call.
+- `sync --max-pages N` bounds how many pages a sync pulls (each page ≤100 listings).
+
+Note: the 3.4.3 generation does **not** emit `--offline`/`--refresh`/`--max-live-calls`
+(those existed in the older MarketCheck build). Use `--data-source`/`--no-cache`.
 
 ### Auto.dev response shape (what the domain commands depend on)
 

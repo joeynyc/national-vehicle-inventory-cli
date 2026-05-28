@@ -6,6 +6,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -494,8 +495,11 @@ type paginationDefaults struct {
 // determinePaginationDefaults returns the pagination parameter names to use.
 // Values are detected from the API spec by the profiler at generation time.
 func determinePaginationDefaults() paginationDefaults {
+	// PATCH (domain-commands-autodev): Auto.dev is page-based (?page=N) with a
+	// links.next URL, not cursor/after-based. The cursor we thread between
+	// pages is the next page number.
 	return paginationDefaults{
-		cursorParam: "after",
+		cursorParam: "page",
 		limitParam:  "limit",
 		limit:       100,
 	}
@@ -561,6 +565,26 @@ func extractPageItems(data json.RawMessage, cursorParam string) ([]json.RawMessa
 // extractPaginationFromEnvelope extracts cursor and has_more from a response envelope.
 func extractPaginationFromEnvelope(envelope map[string]json.RawMessage, cursorParam string) (string, bool) {
 	var hasMore bool
+
+	// PATCH (domain-commands-autodev): page-based APIs (Auto.dev) expose a
+	// "links" object with a "next" URL rather than a cursor token. Derive the
+	// next page number from it; a null/absent next means this was the last
+	// page. Runs only when "links" is present, so it's inert for cursor APIs.
+	if raw, ok := envelope["links"]; ok {
+		var links struct {
+			Next *string `json:"next"`
+		}
+		if json.Unmarshal(raw, &links) == nil {
+			if links.Next == nil || *links.Next == "" {
+				return "", false
+			}
+			if u, err := url.Parse(*links.Next); err == nil {
+				if p := u.Query().Get("page"); p != "" {
+					return p, true
+				}
+			}
+		}
+	}
 
 	// Try common cursor field names
 	cursorKeys := []string{

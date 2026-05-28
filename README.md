@@ -21,7 +21,7 @@ so you can find cars by location, make, model, price, and mileage without spendi
 
 ```console
 $ autodev-inventory-pp-cli listings search-vehicle \
-    --zip 07030 --distance 100 --vehicle-make Chevrolet --vehicle-model Tahoe --limit 3 --json
+    --zip 07030 --distance 100 --vehicle-make Chevrolet --vehicle-model Tahoe --limit 3
 
   1GNS6TKL1TR119960   2026 Chevrolet Tahoe   $89,486    1,757 mi   Faulkner Cadillac · PA
   1GNS6TKL4TR190375   2026 Chevrolet Tahoe   $88,551       35 mi   Performance Buick GMC · NJ
@@ -38,7 +38,7 @@ with a local SQLite cache so repeat queries don't burn your API quota.
 - 🤖 **Agent-native** — `--json`, `--select`, `--agent`, typed exit codes, and an MCP server. No prompts, ever.
 - 💾 **Offline-first cache** — `sync` once, then query `vin`, `dealers`, and `history` with zero API calls.
 - 📈 **Price history** — every sync snapshots listings by VIN so you can see what moved.
-- 🛡️ **Quota-safe by design** — reads are cache-first; `--offline`, `--refresh`, and `--max-live-calls` keep spend predictable.
+- 🛡️ **Quota-safe by design** — `sync` once, then `--data-source local` reads the cache for free; `--max-pages` bounds how much a sync pulls.
 
 ---
 
@@ -217,15 +217,17 @@ Or add it to your Claude Desktop config (`~/Library/Application Support/Claude/c
 
 ## Quota-friendly reads
 
-The free Auto.dev tier is low-volume, so reads are **cache-first** by default:
+The free Auto.dev tier is low-volume, so `sync` once and query the local cache for free:
 
 | Flag | Effect |
 |---|---|
-| `--offline` | Read only from the local cache; never call the API. |
-| `--refresh` | Force a live call and refresh the cache. |
-| `--max-live-calls 0` | Hard-block live calls (errors unless `--offline`/`--dry-run`); useful in scripts. |
+| `--data-source local` | Read only from the local cache; never call the API. |
+| `--data-source live` | Always call the API (no local fallback). |
+| `--data-source auto` | Live with local fallback when the API is unreachable (default). |
+| `--no-cache` | Bypass the on-disk HTTP response cache for this call. |
 
-`--refresh` and `--offline` are mutually exclusive.
+`sync --max-pages N` controls how many pages a sync pulls (each page is up to 100
+listings). Keep it small on the free tier; `--max-pages 0` means unlimited.
 
 ---
 
@@ -249,7 +251,7 @@ See [`.env.example`](.env.example) for a starting point.
 | **Auth errors (exit 4)** | Run `doctor`; confirm `echo $AUTO_DEV_VEHICLE_TOKEN` is set, or re-run `auth set-token`. |
 | **Empty results from `vin`/`dealers`/`history`** | Run `sync` first — these read the local cache. |
 | **`dealers --state` returns fewer rows than expected** | Auto.dev sometimes omits `retailListing.state`; rows without it are skipped by the state filter. |
-| **Rate limited (exit 7)** | You've hit the free-tier ceiling. Use `--offline` or wait for the monthly reset. |
+| **Rate limited (exit 7)** | You've hit the free-tier ceiling. Use `--data-source local` or wait for the monthly reset. |
 
 ---
 
