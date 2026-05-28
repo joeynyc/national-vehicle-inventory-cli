@@ -136,7 +136,7 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 	cmd.Flags().StringVar(&flagIncludes, "includes", "", "Add server-computed extras. 'total' adds a top-level total count; 'facets' adds facet data.")
 	cmd.Flags().BoolVar(&flagIncludeUnpriced, "include-unpriced", false, "Include listings that have no price.")
 	cmd.Flags().StringVar(&flagPage, "page", "1", "1-based page number.")
-	cmd.Flags().IntVar(&flagLimit, "limit", 20, "Results per page. Starter plan caps this at 20 regardless of requested value.")
+	cmd.Flags().IntVar(&flagLimit, "limit", 20, "Results per page (1-100 requested; the API may return fewer on lower tiers). Use --all to page through everything.")
 	cmd.Flags().BoolVar(&flagAll, "all", false, "Fetch all pages")
 
 	return cmd

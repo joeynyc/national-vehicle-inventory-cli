@@ -306,6 +306,12 @@ func syncResource(c interface {
 	// failed extraction.
 	var extractFailureTotal int
 	var consumedTotal int
+	// PATCH (domain-commands-autodev): the API's reported total. Pagination
+	// terminates on consumedTotal >= syncTotal, which is robust to the page
+	// size the server actually returns (Auto.dev caps page size below the
+	// requested limit on lower tiers, and its links.next never goes null).
+	// -1 = not yet known (falls back to empty-page / max-pages termination).
+	syncTotal := -1
 	anomalyEmitted := false
 
 	for {
@@ -313,6 +319,10 @@ func syncResource(c interface {
 
 		// Set page size
 		params[pageSize.limitParam] = strconv.Itoa(pageSize.limit)
+
+		// PATCH (domain-commands-autodev): ask Auto.dev to include the total
+		// count so pagination can terminate on count rather than page length.
+		params["includes"] = "total"
 
 		// Set cursor for resume
 		if cursor != "" {
@@ -337,6 +347,17 @@ func syncResource(c interface {
 				fmt.Fprintf(os.Stderr, `{"event":"sync_error","resource":"%s","error":"%s"}`+"\n", resource, strings.ReplaceAll(err.Error(), `"`, `\"`))
 			}
 			return syncResult{Resource: resource, Count: totalCount, Err: fmt.Errorf("fetching %s: %w", resource, err), Duration: time.Since(started)}
+		}
+
+		// PATCH (domain-commands-autodev): capture the API's total once so the
+		// loop can stop when we've fetched all of it.
+		if syncTotal < 0 {
+			var env struct {
+				Total int `json:"total"`
+			}
+			if json.Unmarshal(data, &env) == nil && env.Total > 0 {
+				syncTotal = env.Total
+			}
 		}
 
 		// Try to extract items from the response.
@@ -455,8 +476,15 @@ func syncResource(c interface {
 		}
 		lastNextCursor = nextCursor
 
-		// Determine if there are more pages
-		if !hasMore || len(items) < pageSize.limit || nextCursor == "" {
+		// Determine if there are more pages. PATCH (domain-commands-autodev):
+		// terminate on the reported total, not len(items) < requestedLimit —
+		// Auto.dev caps page size below the requested limit on lower tiers, so
+		// the old heuristic ended the sync after page 1. When total is unknown,
+		// fall back to the empty-page break (above) and the --max-pages cap.
+		if !hasMore || nextCursor == "" {
+			break
+		}
+		if syncTotal >= 0 && consumedTotal >= syncTotal {
 			break
 		}
 
