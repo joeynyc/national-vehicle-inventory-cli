@@ -6,15 +6,17 @@
   "patches": [
     {
       "id": "domain-commands-autodev",
-      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table on top of the generated Auto.dev CLI.",
-      "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*).",
+      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table, Auto.dev envelope unwrapping, and vin in the compact allowlist, on top of the generated Auto.dev CLI.",
+      "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*). Auto.dev wraps results in a {data:[...], links, total, ...} envelope that the generated live search path did not unwrap (it printed the whole envelope), and the generic --compact allowlist dropped every listing field, so vin was added to it.",
       "files": [
         "internal/cli/domain_commands.go",
         "internal/cli/root.go",
+        "internal/cli/helpers.go",
+        "internal/cli/listings_search-vehicle.go",
         "internal/store/store.go",
         "internal/store/extras.go"
       ],
-      "validated_outcome": "make verify passes: go test ./..., both binaries build, Auto.dev dry-run, watch add/list/run dry-run, and auth set-token/doctor proofs all succeed."
+      "validated_outcome": "make verify passes, and a live smoke test against the real Auto.dev API confirmed: search returns unwrapped listings, --select dotted paths work, sync stored 100 records, dealers returned 22 dealers, vin found a cached listing, and history returned a recorded snapshot."
     }
   ]
 }

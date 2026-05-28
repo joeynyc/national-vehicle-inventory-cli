@@ -68,6 +68,9 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 			if err != nil {
 				return classifyAPIError(err)
 			}
+			// PATCH (domain-commands-autodev): Auto.dev wraps listings in a
+			// {data:[...], links, total, ...} envelope; unwrap to the array.
+			data = extractResponseData(data)
 			// Print provenance to stderr for human-facing output
 			{
 				var countItems []json.RawMessage

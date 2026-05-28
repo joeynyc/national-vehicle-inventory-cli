@@ -486,7 +486,24 @@ func extractResponseData(data json.RawMessage) json.RawMessage {
 		return data
 	}
 	if envelope.Data == nil || envelope.Status == "" {
-		return data // No status field = not an envelope, might be regular "data" field
+		// No status field = not a status envelope. Auto.dev wraps the result
+		// set in a top-level object with the array under a well-known key
+		// (data/results/items) alongside metadata (links, total, facets, api,
+		// discover). Unwrap to the array so callers get the listings, not the
+		// envelope. Single objects (no array key) pass through unchanged.
+		// PATCH (domain-commands-autodev): Auto.dev envelope unwrapping.
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(data, &obj) == nil {
+			for _, key := range []string{"data", "results", "items", "records"} {
+				if raw, ok := obj[key]; ok {
+					var arr []json.RawMessage
+					if json.Unmarshal(raw, &arr) == nil {
+						return raw
+					}
+				}
+			}
+		}
+		return data // not an enveloped array, might be regular "data" field
 	}
 	switch envelope.Status {
 	case "success", "ok", "OK", "Success":
@@ -522,6 +539,7 @@ func compactListFields(items []map[string]any) json.RawMessage {
 		"status": true, "state": true, "type": true, "priority": true,
 		"url": true, "email": true, "key": true,
 		"created_at": true, "updated_at": true, "createdAt": true, "updatedAt": true,
+		"vin": true, // PATCH (domain-commands-autodev): listings are keyed by VIN.
 	}
 
 	filtered := make([]map[string]any, 0, len(items))

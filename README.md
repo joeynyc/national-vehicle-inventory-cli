@@ -204,6 +204,15 @@ autodev-inventory-pp-cli watch list --json
 autodev-inventory-pp-cli watch run 1 --dry-run --agent
 ```
 
+Listing data is nested under `vehicle.*` and `retailListing.*`. For compact
+agent output, use `--select` with dotted paths rather than `--compact` (which
+keeps only flat top-level fields like `vin`):
+
+```bash
+autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chevrolet --vehicle-model Tahoe --limit 5 \
+  --json --select vin,vehicle.year,vehicle.make,vehicle.model,retailListing.price,retailListing.miles,retailListing.dealer,retailListing.state
+```
+
 To protect the free Auto.dev tier (1,000 calls/month), reads honor `--offline`
 (local cache only), `--refresh` (force a live call), and `--max-live-calls 0`
 (block live calls in scripts).
