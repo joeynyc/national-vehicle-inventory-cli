@@ -43,15 +43,7 @@ archives:
         formats: [zip]
 checksum:
   name_template: checksums.txt
-homebrew_casks:
-  - name: autodev-inventory-pp-cli
-    ids:
-      - autodev-inventory
-    binaries:
-      - autodev-inventory-pp-cli
-      - autodev-inventory-pp-mcp
-    repository:
-      owner: joey-rodriguez
-      name: homebrew-tap
-    homepage: "https://github.com/joey-rodriguez/autodev-inventory-pp-cli"
-    description: "Free vehicle inventory search CLI over the Auto.dev API."
+release:
+  github:
+    owner: joeynyc
+    name: national-vehicle-inventory-cli
