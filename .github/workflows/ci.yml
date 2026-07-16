@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check formatting
+        run: test -z "$(gofmt -l $(find . -name '*.go' -not -path './vendor/*'))"
+      - name: Validate manifests and OpenAPI YAML
+        run: |
+          jq empty manifest.json tools-manifest.json .printing-press.json .printing-press-patches.json
+          ruby -e 'require "yaml"; YAML.load_file("spec.yaml"); YAML.load_file("docs/autodev-openapi.yaml")'
+      - name: Vet
+        run: go vet ./...
+      - name: Race tests
+        run: go test -race ./...
+      - name: Full local proof gate
+        run: make verify

@@ -1,9 +1,9 @@
 ---
 name: pp-autodev-inventory
-description: "Printing Press CLI for Autodev Inventory. OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns..."
+description: "Search and analyze Auto.dev vehicle listings with a quota-friendly local SQLite cache."
 argument-hint: "<command> [args] | install cli|mcp"
 allowed-tools: "Read Bash"
-metadata: '{"openclaw":{"requires":{"bins":["autodev-inventory-pp-cli"]},"install":[{"id":"go","kind":"shell","command":"go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-cli@latest","bins":["autodev-inventory-pp-cli"],"label":"Install via go install"}]}}'
+metadata: '{"openclaw":{"requires":{"bins":["autodev-inventory-pp-cli"]},"install":[{"id":"go","kind":"shell","command":"tmp=$(mktemp -d) && git clone --depth 1 https://github.com/joeynyc/national-vehicle-inventory-cli.git \"$tmp/repo\" && cd \"$tmp/repo\" && make install","bins":["autodev-inventory-pp-cli"],"label":"Build and install from source"}]}}'
 ---
 
 # Autodev Inventory — Printing Press CLI
@@ -19,7 +19,7 @@ Do not activate this CLI for requests that require creating, updating, deleting,
 **listings** — Manage listings
 
 - `autodev-inventory-pp-cli listings get-by-vin` — Fetch the active listing matching a specific 17-character VIN.
-- `autodev-inventory-pp-cli listings search-vehicle` — Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free...
+- `autodev-inventory-pp-cli listings search-vehicle` — Search active dealer listings by location, vehicle, price, mileage, and condition.
 
 
 ### Finding the right command
@@ -135,18 +135,20 @@ Parse `$ARGUMENTS`:
 ## CLI Installation
 
 1. Check Go is installed: `go version` (requires Go 1.23+)
-2. Install:
-   ```bash
-   go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-cli@latest
-   ```
+2. Clone and install:
+	```bash
+	git clone https://github.com/joeynyc/national-vehicle-inventory-cli.git
+	cd national-vehicle-inventory-cli
+	make install
+	```
 3. Verify: `autodev-inventory-pp-cli --version`
 4. Ensure `$GOPATH/bin` (or `$HOME/go/bin`) is on `$PATH`.
 
 ## MCP Server Installation
 
-1. Install the MCP server:
-   ```bash
-   go install github.com/mvanhorn/printing-press-library/library/other/autodev-inventory-pp-cli/cmd/autodev-inventory-pp-mcp@latest
+1. From the cloned repository, install the MCP server:
+	```bash
+	make install-mcp
    ```
 2. Register with Claude Code:
    ```bash

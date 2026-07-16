@@ -31,7 +31,7 @@ watch-proof: build
 auth-proof: build
 	TMPHOME=$$(mktemp -d); \
 	HOME=$$TMPHOME $(CLI) auth set-token test-key --json; \
-	HOME=$$TMPHOME $(CLI) doctor --json | grep '"auth": "configured"'
+	HOME=$$TMPHOME $(CLI) auth status --no-color | grep 'Authenticated'
 
 install:
 	go install ./cmd/autodev-inventory-pp-cli

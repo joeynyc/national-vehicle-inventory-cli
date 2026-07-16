@@ -1,107 +1,67 @@
 {
-  "api_name": "marketcheck-inventory",
-  "base_url": "https://api.marketcheck.com",
-  "description": "Narrow OpenAPI seed for the National Vehicle Inventory CLI. This spec focuses on active vehicle inventory search, the first production workflow for the CLI. It is intentionally scoped so CLI Printing Press generates the commands that matter for dealer inventory intelligence instead of unrelated MarketCheck batch products.",
+  "api_name": "autodev-inventory",
+  "base_url": "https://api.auto.dev",
+  "description": "Search active U.S. dealer vehicle listings by location, vehicle attributes, price, mileage, and condition.",
   "mcp_ready": "full",
   "http_transport": "standard",
   "auth": {
-    "type": "api_key",
-    "header": "api_key",
-    "in": "query",
+    "type": "bearer_token",
+    "header": "Authorization",
+    "in": "header",
     "env_vars": [
-      "MARKETCHECK_API_KEY"
+      "AUTO_DEV_VEHICLE_TOKEN"
     ],
     "env_var_specs": [
       {
-        "name": "MARKETCHECK_API_KEY",
+        "name": "AUTO_DEV_VEHICLE_TOKEN",
         "kind": "per_call",
         "required": true,
         "sensitive": true,
-        "inferred": true
+        "inferred": false
       }
     ]
   },
   "required_headers": [],
   "tools": [
     {
-      "name": "marketcheck-vehicle-inventory-search_active-car-inventory",
-      "description": "Search active dealer vehicle listings using location, vehicle, price, mileage, and condition filters. Required: api_key. Optional: zip, radius, state (plus 8 more). Returns the InventorySearchResponse.",
+      "name": "listings_get-by-vin",
+      "description": "Fetch the active listing matching a specific 17-character VIN.",
       "method": "GET",
-      "path": "/v2/search/car/active",
+      "path": "/listings/{vin}",
       "params": [
         {
-          "name": "api_key",
+          "name": "vin",
           "type": "string",
-          "location": "query",
-          "description": "MarketCheck API key.",
+          "location": "path",
+          "description": "17-character vehicle identification number.",
           "required": true
-        },
-        {
-          "name": "zip",
-          "type": "string",
-          "location": "query",
-          "description": "ZIP code used as the search center."
-        },
-        {
-          "name": "radius",
-          "type": "int",
-          "location": "query",
-          "description": "Radius in miles from the ZIP code."
-        },
-        {
-          "name": "state",
-          "type": "string",
-          "location": "query",
-          "description": "Dealer state abbreviation."
-        },
-        {
-          "name": "make",
-          "type": "string",
-          "location": "query",
-          "description": "Vehicle make."
-        },
-        {
-          "name": "model",
-          "type": "string",
-          "location": "query",
-          "description": "Vehicle model."
-        },
-        {
-          "name": "trim",
-          "type": "string",
-          "location": "query",
-          "description": "Vehicle trim."
-        },
-        {
-          "name": "year",
-          "type": "int",
-          "location": "query",
-          "description": "Model year."
-        },
-        {
-          "name": "price_range",
-          "type": "string",
-          "location": "query",
-          "description": "Price range in min-max format."
-        },
-        {
-          "name": "miles_range",
-          "type": "string",
-          "location": "query",
-          "description": "Mileage range in min-max format."
-        },
-        {
-          "name": "car_type",
-          "type": "string",
-          "location": "query",
-          "description": "Inventory condition."
-        },
-        {
-          "name": "rows",
-          "type": "int",
-          "location": "query",
-          "description": "Number of listings to return. MarketCheck active inventory search caps requests at 50 rows."
         }
+      ]
+    },
+    {
+      "name": "listings_search-vehicle",
+      "description": "Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition.",
+      "method": "GET",
+      "path": "/listings",
+      "params": [
+        {"name": "zip", "type": "string", "location": "query", "description": "5-digit ZIP code used as the search center."},
+        {"name": "distance", "type": "int", "location": "query", "description": "Radius in miles from the ZIP code."},
+        {"name": "vehicle.make", "type": "string", "location": "query", "description": "Vehicle make display name."},
+        {"name": "vehicle.model", "type": "string", "location": "query", "description": "Vehicle model."},
+        {"name": "vehicle.trim", "type": "string", "location": "query", "description": "Vehicle trim."},
+        {"name": "vehicle.year", "type": "string", "location": "query", "description": "Single model year or dash range."},
+        {"name": "vehicle.bodyStyle", "type": "string", "location": "query", "description": "Vehicle body style."},
+        {"name": "vehicle.fuel", "type": "string", "location": "query", "description": "Vehicle fuel type."},
+        {"name": "retailListing.price", "type": "string", "location": "query", "description": "Price range in min-max format."},
+        {"name": "retailListing.miles", "type": "string", "location": "query", "description": "Mileage range in min-max format."},
+        {"name": "retailListing.used", "type": "bool", "location": "query", "description": "True for used inventory, false for new."},
+        {"name": "retailListing.cpo", "type": "bool", "location": "query", "description": "Restrict to Certified Pre-Owned listings."},
+        {"name": "retailListing.state", "type": "string", "location": "query", "description": "Two-letter dealer state code."},
+        {"name": "sort", "type": "string", "location": "query", "description": "Sort order in dot notation."},
+        {"name": "includes", "type": "string", "location": "query", "description": "Request total or facet metadata."},
+        {"name": "includeUnpriced", "type": "bool", "location": "query", "description": "Include listings without a price."},
+        {"name": "page", "type": "int", "location": "query", "description": "1-based page number."},
+        {"name": "limit", "type": "int", "location": "query", "description": "Requested results per page."}
       ]
     }
   ]

@@ -33,10 +33,10 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 	var flagAll bool
 
 	cmd := &cobra.Command{
-		Use:   "search-vehicle",
-		Aliases: []string{"list"},
-		Short: "Search active dealer vehicle listings by location, vehicle attributes, price, mileage, and condition. On the free...",
-		Example: "  autodev-inventory-pp-cli listings search-vehicle",
+		Use:         "search-vehicle",
+		Aliases:     []string{"list"},
+		Short:       "Search active dealer listings by location, vehicle, price, mileage, and condition",
+		Example:     "  autodev-inventory-pp-cli listings search-vehicle",
 		Annotations: map[string]string{"pp:endpoint": "listings.search-vehicle", "mcp:read-only": "true"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := flags.newClient()
@@ -46,21 +46,21 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 
 			path := "/listings"
 			params := map[string]string{
-				"zip": fmt.Sprintf("%v", flagZip),
-				"distance": fmt.Sprintf("%v", flagDistance),
-				"vehicle.make": fmt.Sprintf("%v", flagVehicleMake),
-				"vehicle.model": fmt.Sprintf("%v", flagVehicleModel),
-				"vehicle.trim": fmt.Sprintf("%v", flagVehicleTrim),
-				"vehicle.year": fmt.Sprintf("%v", flagVehicleYear),
-				"vehicle.bodyStyle": fmt.Sprintf("%v", flagVehicleBodyStyle),
-				"vehicle.fuel": fmt.Sprintf("%v", flagVehicleFuel),
+				"zip":                 fmt.Sprintf("%v", flagZip),
+				"distance":            fmt.Sprintf("%v", flagDistance),
+				"vehicle.make":        fmt.Sprintf("%v", flagVehicleMake),
+				"vehicle.model":       fmt.Sprintf("%v", flagVehicleModel),
+				"vehicle.trim":        fmt.Sprintf("%v", flagVehicleTrim),
+				"vehicle.year":        fmt.Sprintf("%v", flagVehicleYear),
+				"vehicle.bodyStyle":   fmt.Sprintf("%v", flagVehicleBodyStyle),
+				"vehicle.fuel":        fmt.Sprintf("%v", flagVehicleFuel),
 				"retailListing.price": fmt.Sprintf("%v", flagRetailListingPrice),
 				"retailListing.miles": fmt.Sprintf("%v", flagRetailListingMiles),
 				"retailListing.state": fmt.Sprintf("%v", flagRetailListingState),
-				"sort": fmt.Sprintf("%v", flagSort),
-				"includes": fmt.Sprintf("%v", flagIncludes),
-				"page": fmt.Sprintf("%v", flagPage),
-				"limit": fmt.Sprintf("%v", flagLimit),
+				"sort":                fmt.Sprintf("%v", flagSort),
+				"includes":            fmt.Sprintf("%v", flagIncludes),
+				"page":                fmt.Sprintf("%v", flagPage),
+				"limit":               fmt.Sprintf("%v", flagLimit),
 			}
 			// PATCH (domain-commands-autodev): only send boolean filters when
 			// the user explicitly set them, so the default (unset) does not

@@ -14,16 +14,16 @@ import (
 )
 
 type Config struct {
-	BaseURL        string `toml:"base_url"`
-	AuthHeaderVal  string `toml:"auth_header"`
-	AuthSource     string `toml:"-"`
-	AccessToken    string `toml:"access_token"`
-	RefreshToken   string `toml:"refresh_token"`
-	TokenExpiry    time.Time `toml:"token_expiry"`
-	ClientID       string `toml:"client_id"`
-	ClientSecret   string `toml:"client_secret"`
-	Path           string `toml:"-"`
-	AutoDevVehicleToken string `toml:"dev_vehicle_token"`
+	BaseURL             string    `toml:"base_url"`
+	AuthHeaderVal       string    `toml:"auth_header"`
+	AuthSource          string    `toml:"-"`
+	AccessToken         string    `toml:"access_token"`
+	RefreshToken        string    `toml:"refresh_token"`
+	TokenExpiry         time.Time `toml:"token_expiry"`
+	ClientID            string    `toml:"client_id"`
+	ClientSecret        string    `toml:"client_secret"`
+	Path                string    `toml:"-"`
+	AutoDevVehicleToken string    `toml:"dev_vehicle_token"`
 }
 
 func Load(configPath string) (*Config, error) {
@@ -48,6 +48,8 @@ func Load(configPath string) (*Config, error) {
 		if err := toml.Unmarshal(data, cfg); err != nil {
 			return nil, fmt.Errorf("parsing config %s: %w", path, err)
 		}
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("reading config %s: %w", path, err)
 	}
 
 	// Env var overrides

@@ -14,10 +14,10 @@ import (
 func newListingsGetByVinCmd(flags *rootFlags) *cobra.Command {
 
 	cmd := &cobra.Command{
-		Use:   "get-by-vin <vin>",
-		Aliases: []string{"get"},
-		Short: "Fetch the active listing matching a specific 17-character VIN.",
-		Example: "  autodev-inventory-pp-cli listings get-by-vin example-value",
+		Use:         "get-by-vin <vin>",
+		Aliases:     []string{"get"},
+		Short:       "Fetch the active listing matching a specific 17-character VIN.",
+		Example:     "  autodev-inventory-pp-cli listings get-by-vin example-value",
 		Annotations: map[string]string{"pp:endpoint": "listings.get-by-vin", "mcp:read-only": "true"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {

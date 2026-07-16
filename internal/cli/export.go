@@ -7,8 +7,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
+	"autodev-inventory-pp-cli/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -16,83 +18,82 @@ func newExportCmd(flags *rootFlags) *cobra.Command {
 	var format string
 	var outputFile string
 	var limit int
-	var noCache bool
+	var dbPath string
 
 	cmd := &cobra.Command{
 		Use:   "export <resource> [id]",
-		Short: "Export data to JSONL or JSON for backup, migration, or analysis",
-		Long: `Export paginated API data to a local file. Supports JSONL (one JSON object
-per line, streaming-friendly) and JSON (array). JSONL is recommended for
-large datasets as it has no memory pressure.`,
-		Example: `  # Export all items as JSONL (streaming, recommended for large datasets)
-  autodev-inventory-pp-cli export <resource> --format jsonl --output data.jsonl
+		Short: "Export locally synced listings to JSONL or JSON",
+		Long: `Export listings from the local SQLite store without spending API quota.
+Run sync first. JSONL emits one listing per line; JSON emits an array.`,
+		Example: `  # Export all cached listings as JSONL
+  autodev-inventory-pp-cli export listings --format jsonl --output listings.jsonl
 
-  # Export with limit
-  autodev-inventory-pp-cli export <resource> --format jsonl --limit 1000
+  # Export one cached VIN
+  autodev-inventory-pp-cli export listings 1GNS6TKL1TR119960 --format json
 
   # Pipe to another tool
-  autodev-inventory-pp-cli export <resource> --format jsonl | jq '.id'`,
-		Args: cobra.MinimumNArgs(1),
+  autodev-inventory-pp-cli export listings --format jsonl | jq '.vin'`,
+		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := flags.newClient()
-			if err != nil {
-				return err
+			if flags.asJSON && !cmd.Flags().Changed("format") {
+				format = "json"
 			}
-			if noCache {
-				c.NoCache = true
-			}
-
 			resource := args[0]
-			path := "/" + resource
-			if len(args) > 1 {
-				path += "/" + args[1]
+			if resource != listingsResourceType {
+				return usageErr(fmt.Errorf("unsupported export resource %q: only %q is available", resource, listingsResourceType))
+			}
+			if format != "jsonl" && format != "json" {
+				return usageErr(fmt.Errorf("unsupported --format %q: must be jsonl or json", format))
 			}
 
-			var writer *bufio.Writer
+			if dbPath == "" {
+				dbPath = defaultDBPath("autodev-inventory-pp-cli")
+			}
+			db, err := store.OpenReadOnlyContext(cmd.Context(), dbPath)
+			if err != nil {
+				return fmt.Errorf("opening local database: %w\nRun 'autodev-inventory-pp-cli sync' first", err)
+			}
+			defer db.Close()
+
+			var target io.Writer = cmd.OutOrStdout()
+			var output *os.File
 			if outputFile != "" {
-				f, err := os.Create(outputFile)
+				output, err = os.Create(outputFile)
 				if err != nil {
 					return fmt.Errorf("creating output file: %w", err)
 				}
-				defer f.Close()
-				writer = bufio.NewWriter(f)
-				defer writer.Flush()
-			} else {
-				writer = bufio.NewWriter(os.Stdout)
-				defer writer.Flush()
+				defer output.Close()
+				target = output
 			}
+			writer := bufio.NewWriter(target)
+			defer writer.Flush()
 
-			data, err := c.Get(path, nil)
-			if err != nil {
-				return classifyAPIError(err)
+			var items []json.RawMessage
+			if len(args) == 2 {
+				item, err := db.Get(resource, args[1])
+				if err != nil {
+					return notFoundErr(fmt.Errorf("cached listing %q not found: %w", args[1], err))
+				}
+				items = []json.RawMessage{item}
+			} else {
+				items, err = db.List(resource, limit)
+				if err != nil {
+					return fmt.Errorf("listing cached records: %w", err)
+				}
 			}
 
 			switch format {
 			case "jsonl":
-				var items []json.RawMessage
-				if err := json.Unmarshal(data, &items); err != nil {
-					fmt.Fprintln(writer, string(data))
-					return nil
-				}
-				count := 0
 				for _, item := range items {
-					if limit > 0 && count >= limit {
-						break
-					}
 					fmt.Fprintln(writer, string(item))
-					count++
 				}
 				if outputFile != "" {
-					fmt.Fprintf(os.Stderr, "Exported %d records to %s\n", count, outputFile)
+					fmt.Fprintf(cmd.ErrOrStderr(), "Exported %d records to %s\n", len(items), outputFile)
 				}
-			default:
+			case "json":
 				enc := json.NewEncoder(writer)
 				enc.SetIndent("", "  ")
-				var parsed any
-				if err := json.Unmarshal(data, &parsed); err != nil {
-					return err
-				}
-				return enc.Encode(parsed)
+				return enc.Encode(items)
 			}
 			return nil
 		},
@@ -101,7 +102,7 @@ large datasets as it has no memory pressure.`,
 	cmd.Flags().StringVar(&format, "format", "jsonl", "Output format: jsonl or json")
 	cmd.Flags().StringVarP(&outputFile, "output", "o", "", "Output file path (default: stdout)")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Maximum records to export (0 = unlimited)")
-	cmd.Flags().BoolVar(&noCache, "no-cache", false, "Bypass response cache for fresh data")
+	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 
 	return cmd
 }

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"autodev-inventory-pp-cli/internal/store"
 	"github.com/spf13/cobra"
@@ -25,14 +26,14 @@ func newAnalyticsCmd(flags *rootFlags) *cobra.Command {
 		Annotations: map[string]string{"mcp:read-only": "true"},
 		Long: `Analyze locally synced data with count, group-by, and summary operations.
 Data must be synced first with the sync command.`,
-		Example: `  # Count records by type
-  autodev-inventory-pp-cli analytics --type messages
+		Example: `  # Count cached listings
+	  autodev-inventory-pp-cli analytics --type listings
 
-  # Group by a field
-  autodev-inventory-pp-cli analytics --type messages --group-by author_id
+	  # Group by a nested listing field
+	  autodev-inventory-pp-cli analytics --type listings --group-by vehicle.make
 
-  # Top 10 most frequent values
-  autodev-inventory-pp-cli analytics --type messages --group-by channel_id --limit 10 --json`,
+	  # Top 10 most frequent values
+	  autodev-inventory-pp-cli analytics --type listings --group-by retailListing.state --limit 10 --json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dbPath == "" {
 				dbPath = defaultDBPath("autodev-inventory-pp-cli")
@@ -104,7 +105,7 @@ func runGroupBy(db *store.Store, resourceType, field string, limit int, flags *r
 		if err := json.Unmarshal(item, &obj); err != nil {
 			continue
 		}
-		val := fmt.Sprintf("%v", obj[field])
+		val := fmt.Sprintf("%v", dottedValue(obj, field))
 		counts[val]++
 	}
 
@@ -133,4 +134,19 @@ func runGroupBy(db *store.Store, resourceType, field string, limit int, flags *r
 		fmt.Printf("%s\t%d\n", kv.Key, kv.Count)
 	}
 	return nil
+}
+
+func dottedValue(obj map[string]any, path string) any {
+	var current any = obj
+	for _, segment := range strings.Split(path, ".") {
+		nested, ok := current.(map[string]any)
+		if !ok {
+			return nil
+		}
+		current, ok = nested[segment]
+		if !ok {
+			return nil
+		}
+	}
+	return current
 }

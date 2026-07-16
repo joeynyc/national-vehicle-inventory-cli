@@ -4,6 +4,8 @@
 package client
 
 import (
+	"autodev-inventory-pp-cli/internal/cliutil"
+	"autodev-inventory-pp-cli/internal/config"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,8 +20,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"autodev-inventory-pp-cli/internal/cliutil"
-	"autodev-inventory-pp-cli/internal/config"
 )
 
 type Client struct {
@@ -31,8 +31,6 @@ type Client struct {
 	cacheDir   string
 	limiter    *cliutil.AdaptiveLimiter
 }
-
-
 
 // APIError carries HTTP status information for structured exit codes.
 type APIError struct {
@@ -92,10 +90,14 @@ func (c *Client) ProbeGet(path string) (int, error) {
 }
 
 func (c *Client) cacheKey(path string, params map[string]string) string {
-	key := path
+	// PATCH (printing-press#1015, #3212): url.Values.Encode sorts keys and
+	// escapes delimiters, making identical requests stable while preventing
+	// different parameter maps from collapsing to the same concatenated text.
+	query := url.Values{}
 	for k, v := range params {
-		key += k + "=" + v
+		query.Set(k, v)
 	}
+	key := path + "?" + query.Encode()
 	h := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(h[:8])
 }
@@ -414,7 +416,6 @@ func sanitizeJSONResponse(body []byte) []byte {
 	}
 	return body
 }
-
 
 // maskToken redacts all but the last 4 characters of a token for safe display.
 func maskToken(token string) string {

@@ -5,61 +5,59 @@ package types
 
 import "encoding/json"
 
-
 type Listing struct {
-	CreatedAt string `json:"createdAt"`
-	History string `json:"history"`
-	Id string `json:"id"`
-	Location json.RawMessage `json:"location"`
-	RetailListing string `json:"retailListing"`
-	UpdatedAt string `json:"updatedAt"`
-	Vehicle string `json:"vehicle"`
-	Vin string `json:"vin"`
-	WholesaleListing string `json:"wholesaleListing"`
+	CreatedAt        string          `json:"createdAt"`
+	History          string          `json:"history"`
+	Id               string          `json:"id"`
+	Location         json.RawMessage `json:"location"`
+	RetailListing    string          `json:"retailListing"`
+	UpdatedAt        string          `json:"updatedAt"`
+	Vehicle          string          `json:"vehicle"`
+	Vin              string          `json:"vin"`
+	WholesaleListing string          `json:"wholesaleListing"`
 }
 
 type ListingSearchResponse struct {
-	Data json.RawMessage `json:"data"`
-	Links string `json:"links"`
-	Total int `json:"total"`
+	Data  json.RawMessage `json:"data"`
+	Links string          `json:"links"`
+	Total int             `json:"total"`
 }
 
 type PageLinks struct {
 	First string `json:"first"`
-	Last string `json:"last"`
-	Next string `json:"next"`
-	Prev string `json:"prev"`
-	Self string `json:"self"`
+	Last  string `json:"last"`
+	Next  string `json:"next"`
+	Prev  string `json:"prev"`
+	Self  string `json:"self"`
 }
 
 type RetailListing struct {
-	CarfaxUrl string `json:"carfaxUrl"`
-	City string `json:"city"`
-	Cpo bool `json:"cpo"`
-	Dealer string `json:"dealer"`
-	Miles int `json:"miles"`
-	PhotoCount int `json:"photoCount"`
-	Price int `json:"price"`
+	CarfaxUrl    string `json:"carfaxUrl"`
+	City         string `json:"city"`
+	Cpo          bool   `json:"cpo"`
+	Dealer       string `json:"dealer"`
+	Miles        int    `json:"miles"`
+	PhotoCount   int    `json:"photoCount"`
+	Price        int    `json:"price"`
 	PrimaryImage string `json:"primaryImage"`
-	State string `json:"state"`
-	Used bool `json:"used"`
-	Vdp string `json:"vdp"`
-	Zip string `json:"zip"`
+	State        string `json:"state"`
+	Used         bool   `json:"used"`
+	Vdp          string `json:"vdp"`
+	Zip          string `json:"zip"`
 }
 
 type Vehicle struct {
-	Confidence float64 `json:"confidence"`
-	Doors int `json:"doors"`
-	Drivetrain string `json:"drivetrain"`
-	Engine string `json:"engine"`
-	Fuel string `json:"fuel"`
-	Make string `json:"make"`
-	Model string `json:"model"`
-	Seats int `json:"seats"`
-	SquishVin string `json:"squishVin"`
-	Transmission string `json:"transmission"`
-	Trim string `json:"trim"`
-	Vin string `json:"vin"`
-	Year int `json:"year"`
+	Confidence   float64 `json:"confidence"`
+	Doors        int     `json:"doors"`
+	Drivetrain   string  `json:"drivetrain"`
+	Engine       string  `json:"engine"`
+	Fuel         string  `json:"fuel"`
+	Make         string  `json:"make"`
+	Model        string  `json:"model"`
+	Seats        int     `json:"seats"`
+	SquishVin    string  `json:"squishVin"`
+	Transmission string  `json:"transmission"`
+	Trim         string  `json:"trim"`
+	Vin          string  `json:"vin"`
+	Year         int     `json:"year"`
 }
-

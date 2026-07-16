@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "applied_at": "2026-05-27",
+  "applied_at": "2026-07-16",
   "base_run_id": "20260527-050149",
   "base_printing_press_version": "3.4.3",
   "patches": [
@@ -18,7 +18,127 @@
         "internal/store/store.go",
         "internal/store/extras.go"
       ],
-      "validated_outcome": "make verify passes warning-free, and live smoke tests against the real Auto.dev API confirmed: search returns unwrapped listings; --select dotted paths work; sync --max-pages 3 paged through 300 records (was capped at ~1 page); a live search alone (no sync) populated the VIN cache, a price snapshot, and the dealer rollup; retailListing.used=false is sent while an unset boolean is omitted. The sync --max-pages default was lowered from 100 to 5 to protect the free tier, and listings search-vehicle --all was wired for page-based pagination — Auto.dev's links.next is always present (even past the last page), so --all terminates on a short page (fewer items than the page limit) and is capped at 25 pages; verified --all returns exactly 33 results in 1 page for a 33-result query. Follow-up review fixes: sync pagination no longer uses the len(items) < requestedLimit heuristic (which ended the sync after page 1 when the API caps page size below the requested limit on lower tiers); it now requests includes=total and stops on consumedTotal >= total, falling back to empty-page / --max-pages. Dry-run no longer writes through the cache (resolveRead/resolvePaginatedRead skip writeThroughCache when --dry-run), eliminating the bogus 'items skipped' warning. Page-size docs (spec, --limit help, README) were aligned to stop asserting a hard 20-item Starter cap."
+      "validated_outcome": "make verify passes warning-free, and live smoke tests against the real Auto.dev API confirmed search, sync, caching, boolean filters, and dotted selection. Follow-up regression tests cover tier-capped page sizes and dry-run watch behavior."
+    },
+    {
+      "id": "readonly-resource-command-surface",
+      "summary": "Removed unsupported remote import and generic tail commands, and made export read only from synced listings.",
+      "reason": "The generated commands were envelope-blind or remotely mutating and contradicted this product's read-only, quota-friendly contract.",
+      "files": [
+        "internal/cli/root.go",
+        "internal/cli/export.go",
+        "internal/cli/import.go",
+        "internal/cli/tail.go",
+        "internal/cli/hardening_test.go",
+        "README.md",
+        "SKILL.md"
+      ],
+      "validated_outcome": "Command-tree tests confirm the unsupported commands are absent, and export tests confirm cached listings are emitted without an API client.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Resource-aware tail/export/import templates plus product-level feature gating",
+          "reason": "A future regeneration should only emit commands supported by the API and should reuse canonical resource paths and envelope helpers."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/3495"
+    },
+    {
+      "id": "remove-duplicate-archive-workflow",
+      "summary": "Removed the generated archive workflow in favor of the hardened sync command.",
+      "reason": "The duplicate archive loop stored Auto.dev envelopes as singletons and used the wrong pagination strategy while reporting success.",
+      "files": [
+        "internal/cli/root.go",
+        "internal/cli/channel_workflow.go",
+        "internal/cli/hardening_test.go"
+      ],
+      "validated_outcome": "The workflow command is absent from runtime discovery and sync remains the single archive path.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Archive workflows that delegate to the generated sync implementation",
+          "reason": "A future generator can safely reintroduce archive only when it shares the canonical sync path."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/1077"
+    },
+    {
+      "id": "mcp-sql-readonly-hardening",
+      "summary": "Enforced single-statement SELECT/CTE validation and opened the MCP SQL store in SQLite read-only/query-only mode.",
+      "reason": "The generated leading-prefix blocklist allowed PRAGMA writes and semicolon-chained statements through a tool advertised as read-only.",
+      "files": [
+        "internal/mcp/tools.go",
+        "internal/mcp/tools_test.go",
+        "internal/store/store.go",
+        "internal/store/read_only_test.go"
+      ],
+      "validated_outcome": "Tests reject PRAGMA, ATTACH, and multi-statement payloads, and SQLite itself rejects writes through the read-only store.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Generated MCP SQL validation and read-only store opening",
+          "reason": "The generator now owns the durable security boundary; this old printed tree needs the bridge until regeneration."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/2799"
+    },
+    {
+      "id": "quota-safe-pagination",
+      "summary": "Made --all stop on reported totals instead of requested page length.",
+      "reason": "Tier-capped page sizes could silently truncate complete-result requests.",
+      "files": [
+        "internal/cli/helpers.go",
+        "internal/cli/hardening_test.go"
+      ],
+      "validated_outcome": "A 20+20+5 mock response with requested limit 100 returns all 45 records.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Total-aware --all pagination in generated clients",
+          "reason": "This systemic generator behavior should replace the local bridge on regeneration."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/3649"
+    },
+    {
+      "id": "deterministic-response-cache",
+      "summary": "Made response-cache keys deterministic and delimiter-safe.",
+      "reason": "Randomized map iteration defeated cache reuse and wasted API quota.",
+      "files": [
+        "internal/client/client.go",
+        "internal/client/client_test.go"
+      ],
+      "validated_outcome": "Cache keys remain stable across repeated calls and distinct parameter maps do not collide.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Deterministic cache-key generation",
+          "reason": "The generator fix should replace this local bridge on regeneration."
+        }
+      ],
+      "upstream_issue": "https://github.com/mvanhorn/cli-printing-press/issues/1015"
+    },
+    {
+      "id": "release-contract-hygiene",
+      "summary": "Repaired OpenAPI YAML and release metadata, added CI, surfaced config read errors, and formatted the generated Go baseline.",
+      "reason": "The repository built locally but could not parse its source spec and had no automated gate against metadata, formatting, race, or verification regressions.",
+      "files": [
+        "spec.yaml",
+        "docs/autodev-openapi.yaml",
+        "manifest.json",
+        "tools-manifest.json",
+        "Makefile",
+        ".github/workflows/ci.yml",
+        "internal/config/config.go",
+        "internal/config/config_test.go",
+        "cmd/autodev-inventory-pp-mcp/main.go",
+        "internal/cli/agent_context.go",
+        "internal/cli/analytics.go",
+        "internal/cli/auth.go",
+        "internal/cli/deliver.go",
+        "internal/cli/hardening_test.go",
+        "internal/cli/listings_get-by-vin.go",
+        "internal/cli/listings_search-vehicle.go",
+        "internal/cli/sync.go",
+        "internal/cli/which.go",
+        "internal/types/types.go"
+      ],
+      "validated_outcome": "Both specs parse as YAML, all JSON manifests validate, and CI runs formatting, vet, race tests, and make verify."
     }
   ]
 }

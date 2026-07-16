@@ -86,7 +86,7 @@ autodev-inventory-pp-cli listings search-vehicle \
 | `watch add\|list\|run` | Save searches and re-run them on demand. |
 | `sync` | Pull listings into the local SQLite store for offline querying and search. |
 | `analytics` | Aggregate queries over synced data. |
-| `export` / `import` | Move synced data to/from JSONL. |
+| `export listings [vin]` | Export locally synced listings to JSONL or JSON without using API quota. |
 | `doctor` | Verify config, credentials, and API connectivity. |
 | `auth` | Manage your Auto.dev token (`set-token`, `status`, `logout`). |
 
@@ -143,7 +143,7 @@ Exit codes: `0` success · `2` usage · `3` not found · `4` auth · `5` API · 
 
 ### MCP server
 
-The repo also builds an MCP server (`autodev-inventory-pp-mcp`) that exposes every command as a tool.
+The repo also builds an MCP server (`autodev-inventory-pp-mcp`) that exposes the supported CLI commands as tools.
 
 ```bash
 make build-mcp        # -> bin/autodev-inventory-pp-mcp

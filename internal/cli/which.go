@@ -188,7 +188,7 @@ func newWhichCmd(flags *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "which [query]",
 		Short: "Find the command that implements a capability",
-		Long: `which resolves a natural-language capability query (for example, "search messages" or "stale tickets") to the best matching command from this CLI's curated feature index.
+		Long: `which resolves a natural-language capability query (for example, "search nearby Tahoes" or "show VIN price history") to the best matching command from this CLI's curated feature index.
 
 Exit codes:
   0  at least one match found

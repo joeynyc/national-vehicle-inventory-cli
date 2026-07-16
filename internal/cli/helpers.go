@@ -4,23 +4,22 @@
 package cli
 
 import (
+	"autodev-inventory-pp-cli/internal/client"
+	"autodev-inventory-pp-cli/internal/cliutil"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
 	"unicode"
-	"autodev-inventory-pp-cli/internal/cliutil"
-	"autodev-inventory-pp-cli/internal/client"
-	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 )
 
 var As = errors.As
@@ -94,11 +93,11 @@ type cliError struct {
 func (e *cliError) Error() string { return e.err.Error() }
 func (e *cliError) Unwrap() error { return e.err }
 
-func usageErr(err error) error    { return &cliError{code: 2, err: err} }
-func notFoundErr(err error) error { return &cliError{code: 3, err: err} }
-func authErr(err error) error     { return &cliError{code: 4, err: err} }
-func apiErr(err error) error      { return &cliError{code: 5, err: err} }
-func configErr(err error) error   { return &cliError{code: 10, err: err} }
+func usageErr(err error) error     { return &cliError{code: 2, err: err} }
+func notFoundErr(err error) error  { return &cliError{code: 3, err: err} }
+func authErr(err error) error      { return &cliError{code: 4, err: err} }
+func apiErr(err error) error       { return &cliError{code: 5, err: err} }
+func configErr(err error) error    { return &cliError{code: 10, err: err} }
 func rateLimitErr(err error) error { return &cliError{code: 7, err: err} }
 
 // dryRunOK reports whether the command should short-circuit without doing any
@@ -264,6 +263,13 @@ func paginatedGet(c interface {
 	if !fetchAll {
 		return c.GetWithHeaders(path, clean, headers)
 	}
+	// PATCH (domain-commands-autodev): request the authoritative total when
+	// the caller did not request another computed include. Auto.dev may return
+	// fewer rows than the requested page size on lower tiers, so page length is
+	// not a valid completion signal.
+	if clean["includes"] == "" {
+		clean["includes"] = "total"
+	}
 
 	// PATCH (domain-commands-autodev): cap --all so a broad query can't drain
 	// the free Auto.dev tier in one command (each page is one API call).
@@ -272,6 +278,7 @@ func paginatedGet(c interface {
 	// Fetch all pages
 	var allItems []json.RawMessage
 	page := 0
+	reportedTotal := -1
 	for {
 		page++
 		if humanFriendly {
@@ -294,6 +301,12 @@ func paginatedGet(c interface {
 			var obj map[string]json.RawMessage
 			itemsThisPage := 0
 			if json.Unmarshal(data, &obj) == nil {
+				if totalRaw, ok := obj["total"]; ok {
+					var total int
+					if json.Unmarshal(totalRaw, &total) == nil && total >= 0 {
+						reportedTotal = total
+					}
+				}
 				// Try common data fields
 				for _, field := range []string{"data", "items", "results", "messages", "members", "values"} {
 					if arr, ok := obj[field]; ok {
@@ -331,14 +344,15 @@ func paginatedGet(c interface {
 				// APIs (Auto.dev) that expose links.next instead of a cursor
 				// token or has_more field. Reuses the same extractor sync uses.
 				//
-				// Auto.dev's links.next is ALWAYS present (even past the last
-				// page, where it returns an empty data array), so it can't
-				// signal "more pages." A short page — fewer items than the
-				// requested limit — is the real end-of-results marker.
+				// Auto.dev's links.next is always present, including beyond the
+				// final page. Prefer the reported total; without one, follow the
+				// link until the API returns an empty page. Never treat a short
+				// page as final because lower tiers can cap the effective size.
 				if cursorParam != "" {
-					pageLimit, _ := strconv.Atoi(clean["limit"])
-					lastPage := itemsThisPage == 0 || (pageLimit > 0 && itemsThisPage < pageLimit)
-					if next, more := extractPaginationFromEnvelope(obj, cursorParam); !lastPage && more && next != "" {
+					if reportedTotal >= 0 && len(allItems) >= reportedTotal {
+						break
+					}
+					if next, more := extractPaginationFromEnvelope(obj, cursorParam); itemsThisPage > 0 && more && next != "" {
 						if page >= maxAllPages {
 							fmt.Fprintf(os.Stderr, "warning: --all stopped at %d pages to limit API usage; narrow the query or use 'sync --max-pages N'\n", page)
 							break
@@ -1144,12 +1158,13 @@ func findField(obj map[string]any, names ...string) string {
 	}
 	return ""
 }
+
 // DataProvenance describes where data came from and when it was last synced.
 type DataProvenance struct {
 	Source       string     `json:"source"`                  // "live" or "local"
-	SyncedAt    *time.Time `json:"synced_at,omitempty"`     // when local data was last synced
-	Reason      string     `json:"reason,omitempty"`        // why local was used: "user_requested", "api_unreachable", "no_search_endpoint"
-	ResourceType string    `json:"resource_type,omitempty"` // which resource type was queried
+	SyncedAt     *time.Time `json:"synced_at,omitempty"`     // when local data was last synced
+	Reason       string     `json:"reason,omitempty"`        // why local was used: "user_requested", "api_unreachable", "no_search_endpoint"
+	ResourceType string     `json:"resource_type,omitempty"` // which resource type was queried
 	Freshness    any        `json:"freshness,omitempty"`     // optional machine-owned freshness metadata for covered command paths
 }
 

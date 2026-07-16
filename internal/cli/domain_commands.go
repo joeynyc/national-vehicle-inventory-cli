@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/cobra"
 	"autodev-inventory-pp-cli/internal/store"
+	"github.com/spf13/cobra"
 )
 
 // listingsResourceType is the store resource type the sync command writes
@@ -284,16 +284,17 @@ func newWatchRunCmd(flags *rootFlags) *cobra.Command {
 			}
 			var all []json.RawMessage
 			var dryRuns []json.RawMessage
+			provenance := DataProvenance{Source: "live"}
 			for _, i := range runIndexes {
 				params := watches[i].params()
-				data, _, err := resolveRead(cmd.Context(), c, flags, listingsResourceType, true, "/listings", params, nil)
+				data, prov, err := resolveRead(cmd.Context(), c, flags, listingsResourceType, true, "/listings", params, nil)
 				if err != nil {
 					return classifyAPIError(err)
 				}
+				provenance = prov
 				data = extractResponseData(data)
-				if cmd.Flags().Changed("dry-run") || flags.dryRun {
+				if flags.dryRun {
 					dryRuns = append(dryRuns, data)
-					watches[i].LastRunAt = time.Now().UTC()
 					continue
 				}
 				var items []json.RawMessage
@@ -302,8 +303,10 @@ func newWatchRunCmd(flags *rootFlags) *cobra.Command {
 				}
 				watches[i].LastRunAt = time.Now().UTC()
 			}
-			if err := saveWatches(watches); err != nil {
-				return err
+			if !flags.dryRun {
+				if err := saveWatches(watches); err != nil {
+					return err
+				}
 			}
 			results := any(all)
 			if flags.dryRun {
@@ -313,7 +316,7 @@ func newWatchRunCmd(flags *rootFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wrapped, err := wrapWithProvenance(out, DataProvenance{Source: "live"})
+			wrapped, err := wrapWithProvenance(out, provenance)
 			if err != nil {
 				return err
 			}
