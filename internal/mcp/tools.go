@@ -406,7 +406,11 @@ func handleContext(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToo
 			"Control page size with the limit parameter (default 20); use sync or --all to fetch more.",
 			"Use the sql tool for ad-hoc analysis on synced data. Run sync first to populate the local database.",
 			"Prefer sql over repeated API calls when the data is already synced.",
+			// PATCH (quota-ledger): make the cap visible to agents up front.
+			"Live calls count against a monthly cap (Auto.dev Starter: 1000). Check doctor's quota section; pass --data-source local to read cache only.",
 		},
+		// PATCH (data-use-disclosure): agents relay this when presenting prices.
+		"data_use": "Listing data is Auto.dev's, fetched under the user's key and terms. Prices, mileage, and availability are as reported at call time and may be stale; present them as research signals, not offers.",
 	}
 	data, _ := json.MarshalIndent(ctx, "", "  ")
 	return mcplib.NewToolResultText(string(data)), nil

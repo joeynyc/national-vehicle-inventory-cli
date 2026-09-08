@@ -38,11 +38,16 @@ Store your access token:
 
 ```bash
 autodev-inventory-pp-cli auth set-token YOUR_TOKEN_HERE
+# or, keeping the key out of shell history / process lists:
+printf '%s' "$KEY" | autodev-inventory-pp-cli auth set-token -
 ```
 
 Or set `AUTO_DEV_VEHICLE_TOKEN` as an environment variable.
 
-Run `autodev-inventory-pp-cli doctor` to verify setup.
+Run `autodev-inventory-pp-cli doctor` to verify setup. Its `quota` section reports live calls used
+this month against the plan cap (default 1,000 on Starter); prefer `--data-source local` when it
+warns. Listing data is Auto.dev's, subject to their terms — treat prices and availability as
+research signals, not offers.
 
 ## Agent Mode
 
