@@ -8,7 +8,6 @@
 package cli
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -28,7 +27,7 @@ const listingsResourceType = "listings"
 func newVinCmd(flags *rootFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "vin <vin>",
-		Short:   "Show a cached listing by VIN",
+		Short:   "Show a listing by VIN (cached first, one live lookup on a miss)",
 		Example: "  autodev-inventory-pp-cli vin 1GCUDEED0PZ000000 --json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -38,12 +37,30 @@ func newVinCmd(flags *rootFlags) *cobra.Command {
 			}
 			defer db.Close()
 
-			data, err := db.Get(listingsResourceType, args[0])
+			vin := strings.ToUpper(strings.TrimSpace(args[0]))
+			data, err := db.Get(listingsResourceType, vin)
 			if err != nil {
-				if err == sql.ErrNoRows {
-					return notFoundErr(fmt.Errorf("no cached listing found for VIN %s; run 'sync' or 'listings get-by-vin' first", args[0]))
-				}
 				return err
+			}
+			if data == nil {
+				// Cache miss. Under --data-source local stay offline; otherwise
+				// fall through to one live lookup, which write-through caches
+				// the listing so vin/history/dealers work next time.
+				if flags.dataSource == "local" {
+					return notFoundErr(fmt.Errorf("no cached listing for VIN %s; run 'sync' or drop --data-source local to look it up live", vin))
+				}
+				c, cerr := flags.newClient()
+				if cerr != nil {
+					return cerr
+				}
+				live, prov, lerr := resolveRead(cmd.Context(), c, flags, listingsResourceType, false, "/listings/"+vin, nil, nil)
+				if lerr != nil {
+					return classifyAPIError(lerr)
+				}
+				printProvenance(cmd, 1, prov)
+				data = live
+			} else if isTerminal(cmd.OutOrStdout()) {
+				printProvenance(cmd, 1, localProvenance(db, listingsResourceType, "cached"))
 			}
 			return printOutputWithFlags(cmd.OutOrStdout(), data, flags)
 		},
@@ -120,6 +137,14 @@ func newDealersCmd(flags *rootFlags) *cobra.Command {
 			}
 			if err := rows.Err(); err != nil {
 				return err
+			}
+			if len(dealers) == 0 && !flags.quiet {
+				cached, _ := db.Count(listingsResourceType)
+				if cached == 0 {
+					fmt.Fprintln(cmd.ErrOrStderr(), "No cached listings yet. dealers reads the local cache — run 'sync' or a 'listings search-vehicle' first.")
+				} else {
+					fmt.Fprintf(cmd.ErrOrStderr(), "No dealers match in %d cached listings. Loosen --state/--make/--model or run 'sync' to pull more.\n", cached)
+				}
 			}
 			out, err := json.Marshal(dealers)
 			if err != nil {

@@ -579,12 +579,24 @@ func compactFields(data json.RawMessage) json.RawMessage {
 
 // compactListFields keeps only high-gravity fields for array responses.
 func compactListFields(items []map[string]any) json.RawMessage {
+	// PATCH (listing-view): listings flatten to vin/year/make/model/price/...
+	// instead of the generic allowlist, which only sees top-level keys.
+	if allListings(items) {
+		flat := make([]map[string]any, len(items))
+		for i, item := range items {
+			flat[i] = compactListing(item)
+		}
+		result, _ := json.Marshal(flat)
+		return result
+	}
 	keepFields := map[string]bool{
 		"id": true, "name": true, "title": true, "identifier": true,
 		"status": true, "state": true, "type": true, "priority": true,
 		"url": true, "email": true, "key": true,
 		"created_at": true, "updated_at": true, "createdAt": true, "updatedAt": true,
 		"vin": true, // PATCH (domain-commands-autodev): listings are keyed by VIN.
+		// PATCH (listing-view): dealer rollups are location records.
+		"city": true, "zip": true,
 	}
 
 	filtered := make([]map[string]any, 0, len(items))
@@ -604,6 +616,11 @@ func compactListFields(items []map[string]any) json.RawMessage {
 // compactObjectFields strips known-verbose fields from single-object responses.
 // Uses a blocklist so it works across all API domains (project management, payments, CRM, etc.).
 func compactObjectFields(obj map[string]any) json.RawMessage {
+	// PATCH (listing-view): a single listing (get-by-vin, vin) flattens too.
+	if isListingItem(obj) {
+		result, _ := json.Marshal(compactListing(obj))
+		return result
+	}
 	stripFields := map[string]bool{
 		"description": true, "body": true, "content": true,
 		"comments": true, "attachments": true, "html": true, "markdown": true,
@@ -778,6 +795,10 @@ func wantsHumanTable(w io.Writer, flags *rootFlags) bool {
 func printAutoTable(w io.Writer, items []map[string]any) error {
 	if len(items) == 0 {
 		return nil
+	}
+	// PATCH (listing-view): one car per line instead of nested cards.
+	if allListings(items) {
+		return printListingTable(w, items)
 	}
 
 	// Count scalar vs complex fields to decide format
