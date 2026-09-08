@@ -8,8 +8,51 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
+	"time"
 )
+
+// UsageMonth formats a time as the api_usage row key (UTC, YYYY-MM).
+func UsageMonth(t time.Time) string {
+	return t.UTC().Format("2006-01")
+}
+
+// RecordAPICall increments the live-call counter for the month containing at
+// and returns the new month-to-date total. PATCH (quota-ledger).
+func (s *Store) RecordAPICall(at time.Time) (int, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	month := UsageMonth(at)
+	_, err := s.db.Exec(
+		`INSERT INTO api_usage (month, calls, last_call_at) VALUES (?, 1, ?)
+		 ON CONFLICT(month) DO UPDATE SET calls = calls + 1, last_call_at = excluded.last_call_at`,
+		month, at.UTC(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	calls, _, err := s.APIUsage(month)
+	return calls, err
+}
+
+// APIUsage returns the recorded live calls for a month (YYYY-MM) and the time
+// of the most recent one. A month with no calls returns 0 and a zero time.
+func (s *Store) APIUsage(month string) (int, time.Time, error) {
+	var calls int
+	var last sql.NullTime
+	err := s.db.QueryRow(`SELECT calls, last_call_at FROM api_usage WHERE month = ?`, month).Scan(&calls, &last)
+	if err == sql.ErrNoRows {
+		return 0, time.Time{}, nil
+	}
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	if last.Valid {
+		return calls, last.Time, nil
+	}
+	return calls, time.Time{}, nil
+}
 
 // ListingHistory returns cached snapshots for a VIN, newest first. Each row
 // is one observation captured during a sync, so callers can track price and

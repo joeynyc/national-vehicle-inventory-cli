@@ -30,6 +30,10 @@ type Client struct {
 	NoCache    bool
 	cacheDir   string
 	limiter    *cliutil.AdaptiveLimiter
+	// OnRequest, when set, is called once per HTTP request actually sent to
+	// the API (retries included, dry-runs and cache hits excluded) so callers
+	// can meter quota. PATCH (quota-ledger).
+	OnRequest func(method, path string, status int)
 }
 
 // APIError carries HTTP status information for structured exit codes.
@@ -223,6 +227,9 @@ func (c *Client) do(method, path string, params map[string]string, body any, hea
 		if err != nil {
 			lastErr = fmt.Errorf("%s %s: %w", method, path, err)
 			continue
+		}
+		if c.OnRequest != nil {
+			c.OnRequest(method, path, resp.StatusCode)
 		}
 
 		respBody, err := io.ReadAll(resp.Body)

@@ -197,6 +197,12 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			// and a fresh/stale/unknown verdict so agents can introspect
 			// whether to trust the cached data before issuing queries.
 			report["cache"] = collectCacheReport(cmd.Context(), "")
+			// PATCH (quota-ledger): month-to-date live-call usage vs plan cap.
+			quotaLimit := config.DefaultMonthlyCallLimit
+			if cfg != nil {
+				quotaLimit = cfg.EffectiveMonthlyCallLimit()
+			}
+			report["quota"] = collectQuotaReport(cmd.Context(), quotaLimit)
 
 			report["version"] = version
 
@@ -257,6 +263,11 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			if cacheAny, ok := report["cache"]; ok {
 				if cacheRep, ok := cacheAny.(map[string]any); ok {
 					renderCacheReport(w, cacheRep)
+				}
+			}
+			if quotaAny, ok := report["quota"]; ok {
+				if quotaRep, ok := quotaAny.(map[string]any); ok {
+					renderQuotaReport(w, quotaRep)
 				}
 			}
 			return doctorExitForFailOn(failOn, report)

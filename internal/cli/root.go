@@ -200,6 +200,8 @@ func (f *rootFlags) newClient() (*client.Client, error) {
 	c := client.New(cfg, f.timeout, f.rateLimit)
 	c.DryRun = f.dryRun
 	c.NoCache = f.noCache
+	// PATCH (quota-ledger): meter every live request into the local store.
+	c.OnRequest = recordAPICall(cfg.EffectiveMonthlyCallLimit(), quotaStderr)
 	return c, nil
 }
 

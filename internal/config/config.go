@@ -24,6 +24,21 @@ type Config struct {
 	ClientSecret        string    `toml:"client_secret"`
 	Path                string    `toml:"-"`
 	AutoDevVehicleToken string    `toml:"dev_vehicle_token"`
+	// MonthlyCallLimit is the plan's live-call ceiling used by doctor's quota
+	// report and the near-limit warning. 0 falls back to DefaultMonthlyCallLimit.
+	// PATCH (quota-ledger).
+	MonthlyCallLimit int `toml:"monthly_call_limit"`
+}
+
+// DefaultMonthlyCallLimit is Auto.dev's Starter (free) tier allowance.
+const DefaultMonthlyCallLimit = 1000
+
+// EffectiveMonthlyCallLimit returns the configured cap or the Starter default.
+func (c *Config) EffectiveMonthlyCallLimit() int {
+	if c.MonthlyCallLimit > 0 {
+		return c.MonthlyCallLimit
+	}
+	return DefaultMonthlyCallLimit
 }
 
 func Load(configPath string) (*Config, error) {
