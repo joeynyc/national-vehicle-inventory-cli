@@ -15,6 +15,7 @@
         "internal/cli/listings_search-vehicle.go",
         "internal/cli/sync.go",
         "internal/cli/data_source.go",
+        "internal/cli/which.go",
         "internal/store/store.go",
         "internal/store/extras.go"
       ],
@@ -139,6 +140,71 @@
         "internal/types/types.go"
       ],
       "validated_outcome": "Both specs parse as YAML, all JSON manifests validate, and CI runs formatting, vet, race tests, and make verify."
+    },
+    {
+      "id": "listing-view",
+      "summary": "Gave Auto.dev listings a flat compact shape (vin/year/make/model/trim/price/miles/dealer/...) and a one-car-per-line table; fixed vin's dead cache-miss branch and added a live fallback plus dealers empty-state hints.",
+      "reason": "The generated compact allowlist and auto-table only see top-level keys, so --agent output was vin + createdAt and the table fell back to nested cards. store.Get returns nil on a miss, so vin printed null with exit 0.",
+      "files": [
+        "internal/cli/listing_view.go",
+        "internal/cli/listing_view_test.go",
+        "internal/cli/helpers.go",
+        "internal/cli/domain_commands.go"
+      ],
+      "validated_outcome": "Live --agent search shows price/miles/dealer; vin on an empty cache exits 3 under --data-source local and performs one write-through lookup otherwise.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Resource-aware compact/table rendering driven by spec field annotations",
+          "reason": "The generator should let a spec mark nested display fields instead of relying on a generic top-level allowlist."
+        }
+      ]
+    },
+    {
+      "id": "quota-ledger",
+      "summary": "Metered every live HTTP request into an api_usage table (schema v2) and surfaced month-to-date usage, remaining, and warnings in doctor with a configurable monthly_call_limit.",
+      "reason": "Auto.dev Starter is 1,000 calls/month and nothing told the user how much was spent; the local ledger is the only quota signal available without a provider usage endpoint.",
+      "files": [
+        "internal/client/client.go",
+        "internal/store/store.go",
+        "internal/store/extras.go",
+        "internal/config/config.go",
+        "internal/cli/quota.go",
+        "internal/cli/quota_test.go",
+        "internal/cli/root.go",
+        "internal/cli/doctor.go",
+        "internal/mcp/tools.go"
+      ],
+      "validated_outcome": "Dry-run and cache hits are not counted; retries are. doctor --json reports quota.calls/limit/remaining and status ok/warn/exhausted.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Generated request metering hook and doctor quota section",
+          "reason": "Every printed CLI over a metered API needs this; the local ledger should be a generator feature."
+        }
+      ]
+    },
+    {
+      "id": "secure-token-handling",
+      "summary": "auth set-token reads from stdin with '-', config saves chmod to 0600, HTTP cache is owner-only, and doctor flags a group/world-readable token file.",
+      "reason": "The token file inherited whatever mode it was created with, cached listing data was world-readable, and the only way to store a key put it in shell history.",
+      "files": [
+        "internal/cli/auth.go",
+        "internal/cli/auth_security_test.go",
+        "internal/cli/doctor.go",
+        "internal/config/config.go",
+        "internal/client/client.go"
+      ],
+      "validated_outcome": "A 0644 config is reported by doctor and repaired to 0600 on the next save; an env-supplied token is never copied into the file by set-token."
+    },
+    {
+      "id": "data-use-disclosure",
+      "summary": "Added README Data use and attribution, Support, and prebuilt-install sections, a tagged goreleaser release workflow, and a data_use note in the MCP context tool.",
+      "reason": "Distributing third-party listing data needs a stated provenance and staleness caveat, and a release path that does not require Go on the user's machine.",
+      "files": [
+        ".github/workflows/release.yml",
+        "README.md",
+        "SKILL.md",
+        "internal/mcp/tools.go"
+      ]
     }
   ]
 }
