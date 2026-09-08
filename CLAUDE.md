@@ -95,6 +95,14 @@ The free Auto.dev tier is low-volume, so the local SQLite cache is the quota lev
 - `--data-source live` → always calls the API.
 - `--no-cache` → bypass the on-disk HTTP response cache for this call.
 - `sync --max-pages N` bounds how many pages a sync pulls (each page ≤100 listings).
+- Every live request is metered into the `api_usage` table via `client.OnRequest` (patch
+ `quota-ledger`, `internal/cli/quota.go`); `doctor` reports `quota.calls/limit/remaining` against
+ `monthly_call_limit` (default 1000) and live commands warn once at 80%.
+
+Listings render through `internal/cli/listing_view.go` (patch `listing-view`): `--compact`/`--agent`
+flattens to `vin/year/make/model/trim/price/miles/.../dealer/state/vdp`, and the human table is one
+car per line. `vin` reads the cache first and does one write-through live lookup on a miss unless
+`--data-source local`.
 
 Note: the 3.4.3 generation does **not** emit `--offline`/`--refresh`/`--max-live-calls`
 (those existed in the older MarketCheck build). Use `--data-source`/`--no-cache`.
