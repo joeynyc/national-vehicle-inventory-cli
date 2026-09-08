@@ -58,7 +58,7 @@ func newVinCmd(flags *rootFlags) *cobra.Command {
 					return classifyAPIError(lerr)
 				}
 				printProvenance(cmd, 1, prov)
-				data = live
+				data = extractResponseData(live)
 			} else if isTerminal(cmd.OutOrStdout()) {
 				printProvenance(cmd, 1, localProvenance(db, listingsResourceType, "cached"))
 			}

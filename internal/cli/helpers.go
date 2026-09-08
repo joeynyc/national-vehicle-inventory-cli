@@ -547,6 +547,18 @@ func extractResponseData(data json.RawMessage) json.RawMessage {
 					}
 				}
 			}
+			// PATCH (listing-view): GET /listings/{vin} returns the single
+			// listing as data:{...} inside the same api/links envelope. Unwrap
+			// it only when the envelope markers are present so a plain record
+			// that happens to have a "data" field passes through untouched.
+			if raw, ok := obj["data"]; ok {
+				_, hasLinks := obj["links"]
+				_, hasAPI := obj["api"]
+				var inner map[string]json.RawMessage
+				if (hasLinks || hasAPI) && json.Unmarshal(raw, &inner) == nil {
+					return raw
+				}
+			}
 		}
 		return data // not an enveloped array, might be regular "data" field
 	}

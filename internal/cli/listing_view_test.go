@@ -158,6 +158,22 @@ func TestVinCachedHitPrintsCompactListing(t *testing.T) {
 	}
 }
 
+func TestExtractResponseDataUnwrapsSingleListingEnvelope(t *testing.T) {
+	envelope := json.RawMessage(`{"api":{"name":"api.auto.dev"},"links":{"self":"x"},"data":{"vin":"VIN1","vehicle":{"make":"Toyota"}}}`)
+	var out map[string]any
+	if err := json.Unmarshal(extractResponseData(envelope), &out); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if out["vin"] != "VIN1" {
+		t.Fatalf("single-listing envelope not unwrapped: %v", out)
+	}
+	// A plain record with its own "data" field and no envelope markers is untouched.
+	plain := json.RawMessage(`{"id":"1","data":{"nested":true}}`)
+	if string(extractResponseData(plain)) != string(plain) {
+		t.Fatalf("plain record with data field was altered: %s", extractResponseData(plain))
+	}
+}
+
 func TestDealersEmptyCacheExplainsItself(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cmd := newDealersCmd(&rootFlags{asJSON: true})

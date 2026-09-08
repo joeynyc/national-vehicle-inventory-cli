@@ -35,6 +35,9 @@ func newListingsGetByVinCmd(flags *rootFlags) *cobra.Command {
 			if err != nil {
 				return classifyAPIError(err)
 			}
+			// PATCH (listing-view): Auto.dev returns the listing as data:{...}
+			// inside an api/links envelope; unwrap to the record.
+			data = extractResponseData(data)
 			// Print provenance to stderr for human-facing output
 			{
 				var countItems []json.RawMessage
