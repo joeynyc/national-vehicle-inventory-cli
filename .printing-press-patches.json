@@ -149,7 +149,8 @@
         "internal/cli/listing_view.go",
         "internal/cli/listing_view_test.go",
         "internal/cli/helpers.go",
-        "internal/cli/domain_commands.go"
+        "internal/cli/domain_commands.go",
+        "internal/cli/listings_get-by-vin.go"
       ],
       "validated_outcome": "Live --agent search shows price/miles/dealer; vin on an empty cache exits 3 under --data-source local and performs one write-through lookup otherwise.",
       "deferred_to_upstream": [
