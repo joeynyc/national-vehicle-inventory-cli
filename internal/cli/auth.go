@@ -5,7 +5,9 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"strings"
 
 	"autodev-inventory-pp-cli/internal/config"
 	"github.com/spf13/cobra"
@@ -56,15 +58,30 @@ func newAuthStatusCmd(flags *rootFlags) *cobra.Command {
 
 func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 	return &cobra.Command{
-		Use:     "set-token <token>",
-		Short:   "Save an API token to the config file",
-		Example: "  autodev-inventory-pp-cli auth set-token sk_live_abc123",
-		Args:    cobra.ExactArgs(1),
+		Use:   "set-token <token>",
+		Short: "Save an API token to the config file (use '-' to read it from stdin)",
+		Example: `  autodev-inventory-pp-cli auth set-token sk_live_abc123
+  # keep the key out of shell history and process lists:
+  printf '%s' "$KEY" | autodev-inventory-pp-cli auth set-token -`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cfg, err := config.Load(flags.configPath)
 			if err != nil {
 				return configErr(err)
 			}
+			// PATCH (secure-token-handling): '-' reads the token from stdin.
+			token := args[0]
+			if token == "-" {
+				token, err = readTokenFromStdin(cmd.InOrStdin())
+				if err != nil {
+					return usageErr(err)
+				}
+			}
+			if token == "" {
+				return usageErr(fmt.Errorf("token is empty"))
+			}
+			// Never persist an env-supplied token into the file as a side effect.
+			cfg.AutoDevVehicleToken = ""
 
 			// Clear any legacy auth_header so AuthHeader() falls through to
 			// "Bearer " + AccessToken with the new token. Without this, a
@@ -75,14 +92,27 @@ func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 			cfg.AuthHeaderVal = ""
 
 			// Save the token directly via the config's save mechanism
-			if err := cfg.SaveTokens("", "", args[0], "", cfg.TokenExpiry); err != nil {
+			if err := cfg.SaveTokens("", "", token, "", cfg.TokenExpiry); err != nil {
 				return configErr(fmt.Errorf("saving token: %w", err))
 			}
 
-			fmt.Fprintf(cmd.OutOrStdout(), "Token saved to %s\n", cfg.Path)
+			fmt.Fprintf(cmd.OutOrStdout(), "Token saved to %s (mode 0600)\n", cfg.Path)
 			return nil
 		},
 	}
+}
+
+// readTokenFromStdin reads a single-line token from r. PATCH (secure-token-handling).
+func readTokenFromStdin(r io.Reader) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(r, 4096))
+	if err != nil {
+		return "", fmt.Errorf("reading token from stdin: %w", err)
+	}
+	token := strings.TrimSpace(string(data))
+	if strings.ContainsAny(token, "\r\n") {
+		return "", fmt.Errorf("stdin must contain exactly one token")
+	}
+	return token, nil
 }
 
 func newAuthLogoutCmd(flags *rootFlags) *cobra.Command {

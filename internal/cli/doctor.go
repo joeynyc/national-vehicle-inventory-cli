@@ -79,6 +79,11 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				report["config"] = "ok"
 				report["config_path"] = cfg.Path
 				report["base_url"] = cfg.BaseURL
+				// PATCH (secure-token-handling): flag a world/group-readable token file.
+				if issue := cfg.FilePermissionIssue(); issue != "" {
+					report["config"] = "insecure permissions"
+					report["config_permissions"] = issue
+				}
 			}
 
 			// Check auth
@@ -257,6 +262,9 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			// Print auth setup hints (indented under Auth line)
 			if hint, ok := report["auth_hint"]; ok {
 				fmt.Fprintf(w, "  hint: %v\n", hint)
+			}
+			if issue, ok := report["config_permissions"]; ok {
+				fmt.Fprintf(w, "  hint: %v\n", issue)
 			}
 			// Cache section: render after the primary health block so it
 			// sits next to version info, mirroring the JSON report layout.

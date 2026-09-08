@@ -134,7 +134,27 @@ func (c *Config) save() error {
 	if err != nil {
 		return fmt.Errorf("marshaling config: %w", err)
 	}
-	return os.WriteFile(c.Path, data, 0o600)
+	if err := os.WriteFile(c.Path, data, 0o600); err != nil {
+		return err
+	}
+	// WriteFile keeps an existing file's mode; force owner-only so a config
+	// created loosely by another tool is repaired on save.
+	// PATCH (secure-token-handling).
+	return os.Chmod(c.Path, 0o600)
+}
+
+// FilePermissionIssue reports a human-readable problem when the config file
+// holding the token is readable by other users, or "" when it is owner-only
+// or absent. PATCH (secure-token-handling).
+func (c *Config) FilePermissionIssue() string {
+	fi, err := os.Stat(c.Path)
+	if err != nil {
+		return ""
+	}
+	if mode := fi.Mode().Perm(); mode&0o077 != 0 {
+		return fmt.Sprintf("config is mode %04o (readable by other users); run: chmod 600 %s", mode, c.Path)
+	}
+	return ""
 }
 
 // Ensure strings import is used
