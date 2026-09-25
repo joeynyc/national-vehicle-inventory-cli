@@ -118,10 +118,18 @@ func (c *Config) SaveTokens(clientID, clientSecret, accessToken, refreshToken st
 	return c.save()
 }
 
+// ClearTokens removes every stored credential from the config file.
+// PATCH (review-fixes): Load copies AUTO_DEV_VEHICLE_TOKEN into
+// AutoDevVehicleToken, so it must be blanked before save or logout would
+// persist the env token; the file's own dev_vehicle_token and auth_header
+// are credentials too and were previously left in place.
 func (c *Config) ClearTokens() error {
 	c.AccessToken = ""
 	c.RefreshToken = ""
 	c.TokenExpiry = time.Time{}
+	c.ClientSecret = ""
+	c.AutoDevVehicleToken = ""
+	c.AuthHeaderVal = ""
 	return c.save()
 }
 

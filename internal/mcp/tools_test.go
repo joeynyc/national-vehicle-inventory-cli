@@ -101,3 +101,14 @@ func TestHandleSQLKeepsStoreReadOnly(t *testing.T) {
 		t.Fatalf("resource count = %d, want 1", count)
 	}
 }
+
+func TestMCPClientMetersLiveCalls(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c, err := newMCPClient()
+	if err != nil {
+		t.Fatalf("newMCPClient() error = %v", err)
+	}
+	if c.OnRequest == nil {
+		t.Fatal("MCP client does not meter live requests into the quota ledger")
+	}
+}

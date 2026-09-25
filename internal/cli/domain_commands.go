@@ -38,9 +38,14 @@ func newVinCmd(flags *rootFlags) *cobra.Command {
 			defer db.Close()
 
 			vin := strings.ToUpper(strings.TrimSpace(args[0]))
-			data, err := db.Get(listingsResourceType, vin)
-			if err != nil {
-				return err
+			// PATCH (review-fixes): --data-source live skips the cache read
+			// so it always calls the API, as documented.
+			var data json.RawMessage
+			if flags.dataSource != "live" {
+				data, err = db.Get(listingsResourceType, vin)
+				if err != nil {
+					return err
+				}
 			}
 			if data == nil {
 				// Cache miss. Under --data-source local stay offline; otherwise

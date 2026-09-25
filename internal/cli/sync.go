@@ -62,7 +62,7 @@ Exit codes & warnings:
   autodev-inventory-pp-cli sync
 
   # Sync specific resources only
-	  autodev-inventory-pp-cli sync --resources listings
+  autodev-inventory-pp-cli sync --resources listings
 
   # Full resync (ignore previous checkpoint)
   autodev-inventory-pp-cli sync --full

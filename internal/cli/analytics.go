@@ -27,13 +27,13 @@ func newAnalyticsCmd(flags *rootFlags) *cobra.Command {
 		Long: `Analyze locally synced data with count, group-by, and summary operations.
 Data must be synced first with the sync command.`,
 		Example: `  # Count cached listings
-	  autodev-inventory-pp-cli analytics --type listings
+  autodev-inventory-pp-cli analytics --type listings
 
-	  # Group by a nested listing field
-	  autodev-inventory-pp-cli analytics --type listings --group-by vehicle.make
+  # Group by a nested listing field
+  autodev-inventory-pp-cli analytics --type listings --group-by vehicle.make
 
-	  # Top 10 most frequent values
-	  autodev-inventory-pp-cli analytics --type listings --group-by retailListing.state --limit 10 --json`,
+  # Top 10 most frequent values
+  autodev-inventory-pp-cli analytics --type listings --group-by retailListing.state --limit 10 --json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dbPath == "" {
 				dbPath = defaultDBPath("autodev-inventory-pp-cli")

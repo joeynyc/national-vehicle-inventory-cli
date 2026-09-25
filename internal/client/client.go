@@ -122,9 +122,13 @@ func (c *Client) readCache(path string, params map[string]string) (json.RawMessa
 func (c *Client) writeCache(path string, params map[string]string, data json.RawMessage) {
 	// Cached responses hold listing data; keep them owner-only.
 	// PATCH (secure-token-handling).
+	// MkdirAll/WriteFile keep an existing dir's or file's mode, so tighten
+	// anything an older build left 0755/0644. PATCH (review-fixes).
 	os.MkdirAll(c.cacheDir, 0o700)
+	os.Chmod(c.cacheDir, 0o700)
 	cacheFile := filepath.Join(c.cacheDir, c.cacheKey(path, params)+".json")
 	os.WriteFile(cacheFile, []byte(data), 0o600)
+	os.Chmod(cacheFile, 0o600)
 }
 
 func (c *Client) Post(path string, body any) (json.RawMessage, int, error) {

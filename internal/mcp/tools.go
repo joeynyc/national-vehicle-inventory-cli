@@ -195,13 +195,16 @@ func makeAPIHandler(method, pathTemplate string, positionalParams []string) serv
 }
 
 func newMCPClient() (*client.Client, error) {
-	home, _ := os.UserHomeDir()
-	cfgPath := filepath.Join(home, ".config", "autodev-inventory-pp-cli", "config.toml")
-	cfg, err := config.Load(cfgPath)
+	// PATCH (review-fixes): an empty path lets Load honor
+	// AUTODEV_INVENTORY_CONFIG like the CLI, then fall back to the default.
+	cfg, err := config.Load("")
 	if err != nil {
 		return nil, fmt.Errorf("loading config: %w", err)
 	}
-	return client.New(cfg, 30*time.Second, 0), nil
+	c := client.New(cfg, 30*time.Second, 0)
+	// PATCH (quota-ledger): typed MCP tools spend the same monthly quota.
+	cli.MeterAPICalls(c, cfg)
+	return c, nil
 }
 
 func dbPath() string {

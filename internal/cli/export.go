@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"autodev-inventory-pp-cli/internal/store"
 	"github.com/spf13/cobra"
@@ -70,9 +71,15 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 
 			var items []json.RawMessage
 			if len(args) == 2 {
-				item, err := db.Get(resource, args[1])
+				// PATCH (review-fixes): normalize like `vin`, and treat Get's
+				// (nil, nil) miss as not-found instead of emitting null.
+				vin := strings.ToUpper(strings.TrimSpace(args[1]))
+				item, err := db.Get(resource, vin)
 				if err != nil {
-					return notFoundErr(fmt.Errorf("cached listing %q not found: %w", args[1], err))
+					return fmt.Errorf("reading cached listing %q: %w", vin, err)
+				}
+				if item == nil {
+					return notFoundErr(fmt.Errorf("no cached listing for VIN %s; run 'sync' or 'vin %s' first", vin, vin))
 				}
 				items = []json.RawMessage{item}
 			} else {

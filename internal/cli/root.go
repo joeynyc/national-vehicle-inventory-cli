@@ -200,9 +200,15 @@ func (f *rootFlags) newClient() (*client.Client, error) {
 	c := client.New(cfg, f.timeout, f.rateLimit)
 	c.DryRun = f.dryRun
 	c.NoCache = f.noCache
-	// PATCH (quota-ledger): meter every live request into the local store.
-	c.OnRequest = recordAPICall(cfg.EffectiveMonthlyCallLimit(), quotaStderr)
+	MeterAPICalls(c, cfg)
 	return c, nil
+}
+
+// MeterAPICalls wires the quota ledger into a client so every live request is
+// counted. Exported so the MCP server's typed tools meter the same way as the
+// CLI. PATCH (quota-ledger).
+func MeterAPICalls(c *client.Client, cfg *config.Config) {
+	c.OnRequest = recordAPICall(cfg.EffectiveMonthlyCallLimit(), quotaStderr)
 }
 
 func (f *rootFlags) printJSON(w *cobra.Command, v any) error {

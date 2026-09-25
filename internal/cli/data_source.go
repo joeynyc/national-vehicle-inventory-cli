@@ -102,6 +102,11 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		if err != nil {
 			return nil, DataProvenance{}, err
 		}
+		// PATCH (review-fixes): live still write-through caches, so a
+		// quota-spending lookup also feeds vin/history/dealers.
+		if !flags.dryRun {
+			writeThroughCache(ctx, resourceType, data)
+		}
 		return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
 
 	default: // "auto"
@@ -142,6 +147,10 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam, nextCursorPath, hasMoreField)
 		if err != nil {
 			return nil, DataProvenance{}, err
+		}
+		// PATCH (review-fixes): cache live results like auto does.
+		if !flags.dryRun {
+			writeThroughCache(ctx, resourceType, data)
 		}
 		return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
 

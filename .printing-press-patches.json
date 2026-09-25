@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "applied_at": "2026-07-16",
+  "applied_at": "2026-09-25",
   "base_run_id": "20260527-050149",
   "base_printing_press_version": "3.4.3",
   "patches": [
@@ -162,7 +162,7 @@
     },
     {
       "id": "quota-ledger",
-      "summary": "Metered every live HTTP request into an api_usage table (schema v2) and surfaced month-to-date usage, remaining, and warnings in doctor with a configurable monthly_call_limit.",
+      "summary": "Metered every live HTTP request (CLI and typed MCP tools) into an api_usage table (schema v2) and surfaced month-to-date usage, remaining, and warnings in doctor with a configurable monthly_call_limit.",
       "reason": "Auto.dev Starter is 1,000 calls/month and nothing told the user how much was spent; the local ledger is the only quota signal available without a provider usage endpoint.",
       "files": [
         "internal/client/client.go",
@@ -206,6 +206,26 @@
         "SKILL.md",
         "internal/mcp/tools.go"
       ]
+    },
+    {
+      "id": "review-fixes",
+      "summary": "Fixed export truncation and missing-VIN output, made auth logout clear every stored credential without persisting the env token, kept the SQLite store and HTTP cache owner-only, made --data-source live bypass vin's cache and write through, pointed the MCP client at AUTODEV_INVENTORY_CONFIG, and removed stray tabs in help examples.",
+      "reason": "A code review of the readiness branch found these contract violations: Store.List capped '0 = unlimited' at 200 rows, export and logout contradicted exit-code and secure-token-handling promises, the DB was created 0644 despite owner-only docs, and live mode did not always call the API.",
+      "files": [
+        "internal/store/store.go",
+        "internal/store/permissions_test.go",
+        "internal/cli/export.go",
+        "internal/config/config.go",
+        "internal/client/client.go",
+        "internal/cli/domain_commands.go",
+        "internal/cli/data_source.go",
+        "internal/mcp/tools.go",
+        "internal/mcp/tools_test.go",
+        "internal/cli/sync.go",
+        "internal/cli/analytics.go",
+        "internal/cli/review_fixes_test.go"
+      ],
+      "validated_outcome": "export emits all 250 of 250 cached rows; a missing VIN exits 3 with empty stdout; logout leaves no env or file token; a 0644 data.db is 0600 after reopen; live vin makes one API call over a cached hit and caches the result."
     }
   ]
 }

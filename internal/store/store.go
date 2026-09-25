@@ -86,8 +86,11 @@ func OpenReadOnlyContext(ctx context.Context, dbPath string) (*Store, error) {
 // retry-on-SQLITE_BUSY loop and propagates ctx.Err() back to the caller
 // instead of waiting out the full migrationLockTimeout.
 func OpenWithContext(ctx context.Context, dbPath string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, fmt.Errorf("creating db directory: %w", err)
+	}
+	if err := restrictDBFiles(dbPath); err != nil {
+		return nil, err
 	}
 
 	db, err := sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000&_foreign_keys=ON&_temp_store=MEMORY&_mmap_size=268435456")
@@ -107,6 +110,23 @@ func OpenWithContext(ctx context.Context, dbPath string) (*Store, error) {
 	}
 
 	return s, nil
+}
+
+// restrictDBFiles keeps the cached listing database owner-only. SQLite
+// creates the -wal/-shm sidecars with the main file's mode, so the main file
+// is pre-created at 0600, and files left 0644 by older builds are tightened
+// in place. The parent directory is not chmodded: --db may point into a
+// shared directory the CLI does not own. PATCH (review-fixes).
+func restrictDBFiles(dbPath string) error {
+	f, err := os.OpenFile(dbPath, os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("creating database file: %w", err)
+	}
+	f.Close()
+	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		_ = os.Chmod(p, 0o600) // best-effort: a missing sidecar or foreign owner is not fatal
+	}
+	return nil
 }
 
 func (s *Store) Close() error {
@@ -540,8 +560,11 @@ func (s *Store) Get(resourceType, id string) (json.RawMessage, error) {
 }
 
 func (s *Store) List(resourceType string, limit int) ([]json.RawMessage, error) {
+	// PATCH (review-fixes): callers pass 0 to mean "all rows"; SQLite treats a
+	// negative LIMIT as unbounded. The old 200 cap silently truncated export,
+	// analytics, and --data-source local list reads.
 	if limit <= 0 {
-		limit = 200
+		limit = -1
 	}
 	rows, err := s.db.Query(
 		`SELECT data FROM resources WHERE resource_type = ? ORDER BY updated_at DESC LIMIT ?`,
