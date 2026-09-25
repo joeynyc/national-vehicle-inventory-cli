@@ -39,7 +39,7 @@ local SQLite cache so repeat queries don't burn your API quota.
 - 🆓 **Free to run** — Auto.dev's Starter tier gives 1,000 calls/month at no cost.
 - 🤖 **Agent-native** — `--json`, `--select`, `--agent`, typed exit codes, and an MCP server. No prompts, ever.
 - 💾 **Cache-first** — `sync` once, then query `vin`, `dealers`, and `history` offline, for free.
-- 📈 **Price history** — every sync snapshots listings by VIN so you can see what moved.
+- 📈 **Price history** — syncs record a snapshot by VIN whenever price or mileage changes, so you can see what moved.
 
 ---
 
@@ -95,7 +95,7 @@ autodev-inventory-pp-cli listings search-vehicle \
 | `listings get-by-vin` | Live lookup of a single listing by 17-char VIN. |
 | `vin <vin>` | Show a listing by VIN — cached first, one live lookup on a miss (`--data-source local` stays offline). |
 | `dealers` | Roll up unique dealers from cached listings, filterable by make/model/state. |
-| `history <vin>` | Price/availability snapshots for a VIN, captured over successive syncs. |
+| `history <vin>` | Price/mileage changes for a VIN, captured over successive syncs. |
 | `watch add\|list\|run` | Save searches and re-run them on demand. |
 | `sync` | Pull listings into the local SQLite store for offline querying and search. |
 | `analytics` | Aggregate queries over synced data. |

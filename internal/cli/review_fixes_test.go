@@ -29,7 +29,9 @@ func TestExportZeroLimitExportsEveryListing(t *testing.T) {
 	if stored, _, err := db.UpsertBatch(listingsResourceType, items); err != nil || stored != 250 {
 		t.Fatalf("UpsertBatch() stored %d, err %v", stored, err)
 	}
-	db.Close()
+	if err := db.Close(); err != nil {
+		t.Fatalf("store.Close() error = %v", err)
+	}
 
 	cmd := newExportCmd(&rootFlags{})
 	var stdout bytes.Buffer
@@ -50,8 +52,12 @@ func TestExportMissingVINIsNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("store.Open() error = %v", err)
 	}
-	db.UpsertBatch(listingsResourceType, []json.RawMessage{json.RawMessage(`{"vin":"VINCACHED"}`)})
-	db.Close()
+	if _, _, err := db.UpsertBatch(listingsResourceType, []json.RawMessage{json.RawMessage(`{"vin":"VINCACHED"}`)}); err != nil {
+		t.Fatalf("UpsertBatch() error = %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("store.Close() error = %v", err)
+	}
 
 	cmd := newExportCmd(&rootFlags{})
 	cmd.SilenceUsage = true
@@ -123,7 +129,7 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		listing := sampleListing("1GNS6TKL1TR119960", 70000)
-		json.NewEncoder(w).Encode(map[string]any{"api": map[string]any{"name": "api.auto.dev"}, "links": map[string]any{"self": r.URL.Path}, "data": listing})
+		_ = json.NewEncoder(w).Encode(map[string]any{"api": map[string]any{"name": "api.auto.dev"}, "links": map[string]any{"self": r.URL.Path}, "data": listing})
 	}))
 	defer srv.Close()
 	t.Setenv("AUTODEV_INVENTORY_BASE_URL", srv.URL)
@@ -134,8 +140,12 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	raw, _ := json.Marshal(sampleListing("1GNS6TKL1TR119960", 89486))
-	db.UpsertBatch(listingsResourceType, []json.RawMessage{raw})
-	db.Close()
+	if _, _, err := db.UpsertBatch(listingsResourceType, []json.RawMessage{raw}); err != nil {
+		t.Fatalf("UpsertBatch() error = %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("store.Close() error = %v", err)
+	}
 
 	cmd := newVinCmd(&rootFlags{asJSON: true, compact: true, dataSource: "live", noCache: true, configPath: filepath.Join(home, "config.toml")})
 	var stdout bytes.Buffer
@@ -156,7 +166,7 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	cached, _ := db.Get(listingsResourceType, "1GNS6TKL1TR119960")
 	if !strings.Contains(string(cached), "70000") {
 		t.Fatalf("live result was not written through to the cache: %s", cached)

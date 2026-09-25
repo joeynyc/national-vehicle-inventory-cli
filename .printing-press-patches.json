@@ -6,7 +6,7 @@
   "patches": [
     {
       "id": "domain-commands-autodev",
-      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table on top of the generated Auto.dev CLI, and adapted the generated foundation to Auto.dev's page-based, enveloped API: data[] unwrapping, page-based pagination via links.next, VIN-keyed live read-through caching, explicit boolean filters, and vin in the compact allowlist.",
+      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table (a row only when price or miles changes) on top of the generated Auto.dev CLI, and adapted the generated foundation to Auto.dev's page-based, enveloped API: data[] unwrapping, page-based pagination via links.next, VIN-keyed live read-through caching, explicit boolean filters, and vin in the compact allowlist.",
       "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*). Several generator assumptions did not fit Auto.dev: (1) results are wrapped in {data:[...], links, total, ...}, which the live search path printed verbatim instead of unwrapping; (2) pagination is page-based with a links.next URL, but the generator defaulted to cursor/after, so sync and --all stopped after page 1; (3) live read-through caching only stored items with an id field, but listings key on vin and snapshots only fire via upsertListingsTx, so live results did not power vin/history/dealers; (4) the request-cleaning layer dropped boolean false, so retailListing.used=false (new cars) could not be sent; (5) the generic --compact allowlist dropped every listing field.",
       "files": [
         "internal/cli/domain_commands.go",
@@ -17,7 +17,8 @@
         "internal/cli/data_source.go",
         "internal/cli/which.go",
         "internal/store/store.go",
-        "internal/store/extras.go"
+        "internal/store/extras.go",
+        "internal/store/snapshots_test.go"
       ],
       "validated_outcome": "make verify passes warning-free, and live smoke tests against the real Auto.dev API confirmed search, sync, caching, boolean filters, and dotted selection. Follow-up regression tests cover tier-capped page sizes and dry-run watch behavior."
     },
@@ -116,7 +117,7 @@
     },
     {
       "id": "release-contract-hygiene",
-      "summary": "Repaired OpenAPI YAML and release metadata, added CI, surfaced config read errors, and formatted the generated Go baseline.",
+      "summary": "Repaired OpenAPI YAML and release metadata, added CI (with a new-issues-only golangci-lint job and a v2 lint config), surfaced config read errors, and formatted the generated Go baseline.",
       "reason": "The repository built locally but could not parse its source spec and had no automated gate against metadata, formatting, race, or verification regressions.",
       "files": [
         "spec.yaml",
@@ -137,7 +138,8 @@
         "internal/cli/listings_search-vehicle.go",
         "internal/cli/sync.go",
         "internal/cli/which.go",
-        "internal/types/types.go"
+        "internal/types/types.go",
+        ".golangci.yml"
       ],
       "validated_outcome": "Both specs parse as YAML, all JSON manifests validate, and CI runs formatting, vet, race tests, and make verify."
     },

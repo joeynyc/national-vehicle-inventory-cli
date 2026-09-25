@@ -122,7 +122,9 @@ func restrictDBFiles(dbPath string) error {
 	if err != nil {
 		return fmt.Errorf("creating database file: %w", err)
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("creating database file: %w", err)
+	}
 	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_ = os.Chmod(p, 0o600) // best-effort: a missing sidecar or foreign owner is not fatal
 	}
@@ -699,10 +701,23 @@ func (s *Store) upsertListingsTx(tx *sql.Tx, id string, obj map[string]any, data
 	}
 
 	// PATCH (domain-commands-autodev): append a snapshot row for the
-	// `history` command, keyed by VIN (the listings primary key).
+	// `history` command, keyed by VIN (the listings primary key). Only
+	// record an observation when price or mileage differs from the latest
+	// snapshot, so repeated syncs of unchanged inventory don't grow the table
+	// without bound. IS NOT treats NULL = NULL as equal.
 	if _, err := tx.Exec(
-		`INSERT INTO listing_snapshots(resource_type, vin, data) VALUES (?, ?, ?)`,
-		"listings", id, string(data),
+		`INSERT INTO listing_snapshots(resource_type, vin, data)
+		 SELECT ?, ?, ?
+		 WHERE NOT EXISTS (
+		   SELECT 1 FROM (
+		     SELECT data FROM listing_snapshots
+		     WHERE resource_type = ? AND vin = ?
+		     ORDER BY observed_at DESC, id DESC LIMIT 1
+		   ) latest
+		   WHERE json_extract(latest.data, '$.retailListing.price') IS json_extract(?, '$.retailListing.price')
+		     AND json_extract(latest.data, '$.retailListing.miles') IS json_extract(?, '$.retailListing.miles')
+		 )`,
+		"listings", id, string(data), "listings", id, string(data), string(data),
 	); err != nil {
 		return fmt.Errorf("recording listing snapshot %s: %w", id, err)
 	}

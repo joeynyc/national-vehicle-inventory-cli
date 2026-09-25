@@ -16,7 +16,9 @@ func TestOpenKeepsDatabaseOwnerOnly(t *testing.T) {
 	if err := s.Upsert("listings", "VIN1", []byte(`{"vin":"VIN1"}`)); err != nil {
 		t.Fatalf("Upsert() error = %v", err)
 	}
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 	for _, p := range []string{dir, path} {
 		fi, err := os.Stat(p)
 		if err != nil {
@@ -35,7 +37,9 @@ func TestOpenKeepsDatabaseOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
 	fi, _ := os.Stat(path)
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("reopened db mode = %04o, want 0600", fi.Mode().Perm())

@@ -29,3 +29,20 @@ jobs:
         run: go test -race ./...
       - name: Full local proof gate
         run: make verify
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # The generated baseline carries ~58 pre-existing findings in DO-NOT-EDIT
+      # files; gate only on issues introduced by the change under review.
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.14.0
+          only-new-issues: true

@@ -77,7 +77,7 @@ Two `main`s in `cmd/`, both thin: the CLI calls `cli.Execute()`; the MCP server 
   indexes; `StoreSchemaVersion` is stamped into `PRAGMA user_version` and checked on open. Listings
   are keyed by VIN (`resourceIDFieldOverrides{"listings":"vin"}`) and land in a typed `listings`
   table. The `listing_snapshots` table + `ListingHistory` (in `extras.go`) back the `history`
-  command — `upsertListingsTx` appends one snapshot per sync (a documented patch). Writes serialized
+  command — `upsertListingsTx` appends a snapshot when price or miles changed (a documented patch). Writes serialized
   via a mutex; reads run concurrently against WAL.
 - **`internal/config/`** — TOML config; `AUTO_DEV_VEHICLE_TOKEN` overrides the stored token;
   `AuthSource` labels credential origin so `doctor` can report it.
