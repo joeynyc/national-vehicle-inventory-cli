@@ -99,14 +99,14 @@ Exit codes & warnings:
 			// --full and --latest-only both start at page 1 with no date filter.
 			// The saved state is left alone until a page is stored, so a failed
 			// run does not make the next incremental sync skip listings.
-			fromStart := full
-			if latestOnly {
-				if since == "" {
-					maxPages = 1
-					fromStart = true
-				} else if humanFriendly {
+			if latestOnly && since != "" {
+				latestOnly = false
+				if humanFriendly {
 					fmt.Fprintln(os.Stderr, "warning: --latest-only ignored because --since is set; --since takes precedence")
 				}
+			}
+			if latestOnly {
+				maxPages = 1
 			}
 
 			var sinceTime time.Time
@@ -132,7 +132,7 @@ Exit codes & warnings:
 				go func() {
 					defer wg.Done()
 					for resource := range work {
-						res := syncResource(c, db, resource, sinceTime, fromStart, maxPages)
+						res := syncResource(c, db, resource, sinceTime, full, latestOnly, maxPages)
 						results <- res
 					}
 				}()
@@ -244,12 +244,13 @@ Exit codes & warnings:
 }
 
 // syncResource handles the full paginated sync of a single resource.
-// It resumes an interrupted run from its saved page unless since or fromStart
-// overrides that; otherwise it asks only for listings updated since last sync.
+// It resumes an interrupted run from its saved page unless since, full or
+// latestOnly overrides that; otherwise it asks only for listings updated since
+// the last sync.
 func syncResource(c interface {
 	Get(string, map[string]string) (json.RawMessage, error)
 	RateLimit() float64
-}, db *store.Store, resource string, since time.Time, fromStart bool, maxPages int) syncResult {
+}, db *store.Store, resource string, since time.Time, full, latestOnly bool, maxPages int) syncResult {
 	started := time.Now()
 
 	if !humanFriendly {
@@ -260,7 +261,10 @@ func syncResource(c interface {
 	var totalCount int
 
 	cursor, lastSynced, _, _ := db.GetSyncState(resource)
-	if fromStart || !since.IsZero() {
+	// These two leave a gap behind them, so they must not move the point the
+	// next plain sync starts from.
+	partial := latestOnly || since.After(lastSynced)
+	if full || latestOnly || !since.IsZero() {
 		cursor = "" // a saved page number belongs to a different query
 	}
 	// PATCH (serious-bug-fixes): last_synced_at records when a run STARTED, so
@@ -268,9 +272,9 @@ func syncResource(c interface {
 	// resumed run keeps the start time of the run it finishes. It needs no date
 	// filter: results are newest first, so page N is the same with or without.
 	syncedAt := started
-	if cursor != "" {
+	if cursor != "" || partial {
 		syncedAt = lastSynced
-	} else if since.IsZero() && !fromStart {
+	} else if since.IsZero() && !full {
 		since = lastSynced
 	}
 	saveState := func(cursor string) error {

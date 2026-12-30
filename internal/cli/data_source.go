@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -74,7 +73,7 @@ func localProvenance(db *store.Store, resourceType, reason string) DataProvenanc
 func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, isList bool, path string, params map[string]string, headers map[string]string) (json.RawMessage, DataProvenance, error) {
 	switch flags.dataSource {
 	case "local":
-		data, prov, err := resolveLocal(ctx, resourceType, isList, path, params, "user_requested")
+		data, prov, err := resolveLocal(ctx, resourceType, isList, false, path, params, "user_requested")
 		return data, prov, err
 
 	case "live":
@@ -105,7 +104,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 			return nil, DataProvenance{}, err
 		}
 		// Network error — try local fallback
-		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, isList, path, params, "api_unreachable")
+		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, isList, false, path, params, "api_unreachable")
 		if fallbackErr != nil {
 			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %w\n\nOriginal error: %w", fallbackErr, err)
 		}
@@ -117,15 +116,9 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 // or local store. The headers argument carries per-endpoint required headers;
 // pass nil when the endpoint declares no overrides.
 func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam string) (json.RawMessage, DataProvenance, error) {
-	localParams := params
-	if fetchAll {
-		localParams = maps.Clone(params)
-		delete(localParams, "page")
-		delete(localParams, "limit")
-	}
 	switch flags.dataSource {
 	case "local":
-		return resolveLocal(ctx, resourceType, true, path, localParams, "user_requested")
+		return resolveLocal(ctx, resourceType, true, fetchAll, path, params, "user_requested")
 
 	case "live":
 		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam)
@@ -151,7 +144,7 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		if !isNetworkError(err) {
 			return nil, DataProvenance{}, err
 		}
-		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, true, path, localParams, "api_unreachable")
+		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, true, fetchAll, path, params, "api_unreachable")
 		if fallbackErr != nil {
 			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %w\n\nOriginal error: %w", fallbackErr, err)
 		}
@@ -187,7 +180,7 @@ func writeThroughCache(ctx context.Context, resourceType string, data json.RawMe
 // resolveLocal reads data from the local SQLite store. PATCH
 // (serious-bug-fixes): list reads apply the same filters, sort and paging the
 // API would, and fail rather than ignore one that cannot be applied offline.
-func resolveLocal(ctx context.Context, resourceType string, isList bool, path string, params map[string]string, reason string) (json.RawMessage, DataProvenance, error) {
+func resolveLocal(ctx context.Context, resourceType string, isList, fetchAll bool, path string, params map[string]string, reason string) (json.RawMessage, DataProvenance, error) {
 	db, err := openStoreForRead(ctx)
 	if err != nil {
 		return nil, DataProvenance{}, fmt.Errorf("opening local database: %w\nRun 'autodev-inventory-pp-cli sync' first.", err)
@@ -217,7 +210,7 @@ func resolveLocal(ctx context.Context, resourceType string, isList bool, path st
 		if len(items) == 0 {
 			return nil, DataProvenance{}, fmt.Errorf("no local data for %q. Run 'autodev-inventory-pp-cli sync' first", resourceType)
 		}
-		items, err = queryCachedListings(items, params)
+		items, err = queryCachedListings(items, params, fetchAll)
 		if err != nil {
 			return nil, DataProvenance{}, err
 		}

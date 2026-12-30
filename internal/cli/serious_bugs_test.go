@@ -156,6 +156,46 @@ func TestFailedFullSyncKeepsLastSyncTime(t *testing.T) {
 	}
 }
 
+// A run that skips part of the gap since the last sync must not move the point
+// the next plain sync starts from.
+func TestPartialSyncsKeepTheCheckpoint(t *testing.T) {
+	for _, partial := range [][]string{{"--since", "1h"}, {"--latest-only"}} {
+		api := &fakeAPI{pages: map[string][]string{"1": {"VIN1"}}}
+		startFakeAPI(t, api)
+		plainSyncFilter := func() string {
+			api.queries = nil
+			if _, err := runCLI(t, "sync"); err != nil {
+				t.Fatal(err)
+			}
+			return api.queries[0].Get("updatedAt")
+		}
+
+		// Before any complete sync, the next plain sync still fetches everything.
+		if _, err := runCLI(t, append([]string{"sync"}, partial...)...); err != nil {
+			t.Fatal(err)
+		}
+		if got := plainSyncFilter(); got != "" {
+			t.Errorf("%v on a new cache: next sync filtered from %q, want no filter", partial, got)
+		}
+
+		db, err := store.Open(defaultDBPath())
+		if err != nil {
+			t.Fatal(err)
+		}
+		lastWeek := time.Now().Add(-7 * 24 * time.Hour)
+		if err := db.SaveSyncState("listings", "", 1, lastWeek); err != nil {
+			t.Fatal(err)
+		}
+		_ = db.Close()
+		if _, err := runCLI(t, append([]string{"sync"}, partial...)...); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := plainSyncFilter(), lastWeek.UTC().Format("2006-01-02T15:04:05")+"-"; got != want {
+			t.Errorf("%v: next sync filtered from %q, want %q", partial, got, want)
+		}
+	}
+}
+
 func TestSyncStillRejectsResponsesThatAreNotLists(t *testing.T) {
 	for _, body := range []string{`{"error":"x"}`, `{"data":null}`, `{"dry_run":true}`, `null`} {
 		if isEmptyList(json.RawMessage(body)) {
@@ -170,6 +210,8 @@ func TestOfflineSearchAppliesFilters(t *testing.T) {
 	seedListings(t, defaultDBPath(),
 		json.RawMessage(`{"vin":"H1","updatedAt":"2026-01-01","vehicle":{"make":"Honda","model":"Civic","year":2022},"retailListing":{"price":21000,"miles":100,"used":true,"state":"NJ"}}`),
 		json.RawMessage(`{"vin":"H2","updatedAt":"2026-01-03","vehicle":{"make":"Honda","model":"Accord","year":2024},"retailListing":{"price":32000,"miles":5,"used":false,"state":"NY"}}`),
+		json.RawMessage(`{"vin":"X1","updatedAt":"2026-01-01","vehicle":{"make":"Mazda"},"retailListing":{"price":40000}}`),
+		json.RawMessage(`{"vin":"X2","updatedAt":"2026-01-01","vehicle":{"make":"Fiat"},"retailListing":{"price":0,"used":true}}`),
 		json.RawMessage(`{"vin":"T1","updatedAt":"2026-01-02","vehicle":{"make":"Toyota","model":"Camry","year":2023},"retailListing":{"price":27000,"miles":50,"used":true,"state":"NJ"}}`),
 	)
 	tests := []struct {
@@ -183,7 +225,11 @@ func TestOfflineSearchAppliesFilters(t *testing.T) {
 		{[]string{"--retail-listing-used=false"}, []string{"H2"}},
 		{[]string{"--retail-listing-state", "NJ", "--limit", "1"}, []string{"T1"}},
 		{[]string{"--limit", "1", "--page", "2"}, []string{"T1"}},
-		{[]string{"--limit", "1", "--all"}, []string{"H2", "T1", "H1"}},
+		{[]string{"--vehicle-make", "Honda,Toyota", "--limit", "1", "--all"}, []string{"H2", "T1", "H1"}},
+		{[]string{"--vehicle-make", "Honda,Toyota", "--limit", "1", "--all", "--page", "2"}, []string{"T1", "H1"}},
+		{[]string{"--vehicle-make", "Mazda", "--retail-listing-used=false"}, []string{}},
+		{[]string{"--vehicle-make", "Fiat"}, []string{}},
+		{[]string{"--vehicle-make", "Fiat", "--include-unpriced"}, []string{"X2"}},
 		{[]string{"--vehicle-make", "Kia"}, []string{}},
 	}
 	for _, tt := range tests {

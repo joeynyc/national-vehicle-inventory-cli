@@ -25,8 +25,9 @@ var listingSortFields = map[string]string{
 
 // queryCachedListings applies the API's search parameters to cached listings.
 // It returns an error for a filter it cannot apply: a wider result than the
-// caller asked for must never look like a successful search.
-func queryCachedListings(items []json.RawMessage, params map[string]string) ([]json.RawMessage, error) {
+// caller asked for must never look like a successful search. fetchAll returns
+// the requested page and every page after it, as --all does against the API.
+func queryCachedListings(items []json.RawMessage, params map[string]string, fetchAll bool) ([]json.RawMessage, error) {
 	type listing struct {
 		raw json.RawMessage
 		obj map[string]any
@@ -55,16 +56,25 @@ func queryCachedListings(items []json.RawMessage, params map[string]string) ([]j
 			})
 		case "retailListing.used", "retailListing.cpo":
 			matches = append(matches, func(obj map[string]any) bool {
-				got, _ := dottedValue(obj, name).(bool)
-				return strconv.FormatBool(got) == want
+				got, known := dottedValue(obj, name).(bool)
+				return known && strconv.FormatBool(got) == want
 			})
 		case "zip":
 			return nil, fmt.Errorf("cached listings cannot be searched by distance from a ZIP code; leave out the ZIP and filter by state instead")
 		case "distance", "sort", "page", "limit", "includes", "includeUnpriced":
-			// distance only has meaning with zip; the rest are not filters.
+			// distance only has meaning with zip; includeUnpriced is handled
+			// below; the rest are not filters.
 		default:
 			return nil, fmt.Errorf("cached listings cannot be filtered by %s", name)
 		}
+	}
+
+	// The API leaves out cars without a price unless asked for them.
+	if params["includeUnpriced"] != "true" {
+		matches = append(matches, func(obj map[string]any) bool {
+			price, _ := dottedValue(obj, "retailListing.price").(float64)
+			return price > 0
+		})
 	}
 
 	found := make([]listing, 0, len(items))
@@ -102,7 +112,7 @@ func queryCachedListings(items []json.RawMessage, params map[string]string) ([]j
 	out := make([]json.RawMessage, 0, min(limit, len(found)))
 	for i := range found {
 		// Dividing instead of multiplying keeps a huge page number from overflowing.
-		if limit > 0 && i/limit == page-1 {
+		if limit > 0 && (i/limit == page-1 || fetchAll && i/limit >= page) {
 			out = append(out, found[i].raw)
 		}
 	}

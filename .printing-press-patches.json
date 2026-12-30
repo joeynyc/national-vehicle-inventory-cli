@@ -283,7 +283,11 @@
         "internal/store/store.go",
         "internal/cli/helpers.go",
         "internal/cli/doctor.go",
-        "internal/cli/sync.go"
+        "internal/cli/feedback.go",
+        "internal/cli/profile.go",
+        "internal/cli/sync.go",
+        "internal/mcp/cobratree/cli_path.go",
+        "internal/mcp/cobratree/names.go"
       ],
       "validated_outcome": "Build, vet, race tests and make verify pass; command output matches the previous build apart from the fixes in serious-bug-fixes and clearer help text."
     }
