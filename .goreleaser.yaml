@@ -1,7 +1,5 @@
 version: 2
 project_name: autodev-inventory-pp-cli
-changelog:
-  disable: true
 builds:
   - id: autodev-inventory-pp-cli
     main: ./cmd/autodev-inventory-pp-cli
@@ -23,7 +21,7 @@ builds:
     env:
       - CGO_ENABLED=0
     ldflags:
-      - -s -w
+      - -s -w -X autodev-inventory-pp-cli/internal/cli.version={{ .Version }}
     targets:
       - darwin_amd64
       - darwin_arm64

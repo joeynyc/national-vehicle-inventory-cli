@@ -7,14 +7,16 @@ import (
 	"fmt"
 	"os"
 
+	"autodev-inventory-pp-cli/internal/cli"
 	mcptools "autodev-inventory-pp-cli/internal/mcp"
+
 	"github.com/mark3labs/mcp-go/server"
 )
 
 func main() {
 	s := server.NewMCPServer(
 		"Auto Dev Vehicle",
-		"1.0.0",
+		cli.RootCmd().Version,
 		server.WithToolCapabilities(false),
 	)
 

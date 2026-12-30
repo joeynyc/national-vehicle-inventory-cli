@@ -246,4 +246,4 @@ it; `data.db` also holds the quota ledger.
 
 ## License
 
-[Apache-2.0](LICENSE) © Joey Rodriguez.
+[Apache-2.0](LICENSE) © joeynyc.

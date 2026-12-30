@@ -14,10 +14,11 @@ import (
 
 	"autodev-inventory-pp-cli/internal/client"
 	"autodev-inventory-pp-cli/internal/config"
+
 	"github.com/spf13/cobra"
 )
 
-var version = "1.0.0"
+var version = "1.1.0"
 
 type rootFlags struct {
 	asJSON       bool

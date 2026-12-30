@@ -16,6 +16,7 @@ import (
 	"autodev-inventory-pp-cli/internal/client"
 	"autodev-inventory-pp-cli/internal/config"
 	"autodev-inventory-pp-cli/internal/store"
+
 	"github.com/spf13/cobra"
 )
 

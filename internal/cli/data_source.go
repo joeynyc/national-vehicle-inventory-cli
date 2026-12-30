@@ -107,7 +107,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		// Network error — try local fallback
 		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, isList, path, params, "api_unreachable")
 		if fallbackErr != nil {
-			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
+			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %w\n\nOriginal error: %w", fallbackErr, err)
 		}
 		return fallbackData, fallbackProv, nil
 	}
@@ -153,7 +153,7 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		}
 		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, true, path, localParams, "api_unreachable")
 		if fallbackErr != nil {
-			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
+			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %w\n\nOriginal error: %w", fallbackErr, err)
 		}
 		return fallbackData, fallbackProv, nil
 	}

@@ -7,11 +7,11 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 
 	"autodev-inventory-pp-cli/internal/store"
+
 	"github.com/spf13/cobra"
 )
 
@@ -56,7 +56,7 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 			}
 			defer db.Close()
 
-			var target io.Writer = cmd.OutOrStdout()
+			target := cmd.OutOrStdout()
 			if outputFile != "" {
 				output, err := os.Create(outputFile)
 				if err != nil {

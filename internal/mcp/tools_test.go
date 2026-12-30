@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"autodev-inventory-pp-cli/internal/store"
+
 	mcplib "github.com/mark3labs/mcp-go/mcp"
 )
 
