@@ -134,7 +134,7 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 	raw, _ := json.Marshal(sampleListing("1GNS6TKL1TR119960", 89486))
 	seedListings(t, defaultDBPath(), raw)
 
-	cmd := newVinCmd(&rootFlags{asJSON: true, compact: true, dataSource: "live", noCache: true, configPath: filepath.Join(home, "config.toml")})
+	cmd := newVinCmd(&rootFlags{asJSON: true, compact: true, dataSource: "live", configPath: filepath.Join(home, "config.toml")})
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})

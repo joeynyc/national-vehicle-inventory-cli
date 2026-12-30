@@ -6,6 +6,7 @@ package cli
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -66,7 +67,44 @@ func Deliver(sink DeliverSink, body []byte, compact bool) error {
 	}
 }
 
+// refuseDatabaseFile returns an error when writing to path would destroy a
+// SQLite database, reached directly, through a link, or by one of the files
+// SQLite keeps beside it. Call it while the database is closed: closing any
+// handle on the file drops this process's locks on it. PATCH (v1-1-1-fixes).
+func refuseDatabaseFile(path string) error {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		real = path // does not exist yet
+	}
+	candidates := []string{real}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if base, ok := strings.CutSuffix(real, suffix); ok {
+			candidates = append(candidates, base)
+		}
+	}
+	for _, candidate := range candidates {
+		// Only regular files: opening a pipe would block.
+		if fi, err := os.Stat(candidate); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		f, err := os.Open(candidate)
+		if err != nil {
+			continue
+		}
+		magic := make([]byte, 16)
+		_, err = io.ReadFull(f, magic)
+		_ = f.Close()
+		if err == nil && string(magic) == "SQLite format 3\x00" {
+			return fmt.Errorf("refusing to write to %s: it belongs to a database, which would be lost; choose another file", path)
+		}
+	}
+	return nil
+}
+
 func deliverFile(path string, body []byte) error {
+	if err := refuseDatabaseFile(path); err != nil {
+		return err
+	}
 	// Atomic write: tmp + rename. Protects agents from seeing a partial
 	// file if the process is interrupted mid-write.
 	dir := filepath.Dir(path)

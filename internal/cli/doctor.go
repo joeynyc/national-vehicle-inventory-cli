@@ -200,6 +200,8 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				s := fmt.Sprintf("%v", v)
 				indicator := green("OK")
 				switch {
+				case s == "insecure permissions": // PATCH (v1-1-1-fixes)
+					indicator = yellow("WARN")
 				case strings.HasPrefix(s, "inconclusive"):
 					// The credential probe could not produce a definitive verdict
 					// (typically because the bare base URL returns 401/403 even for

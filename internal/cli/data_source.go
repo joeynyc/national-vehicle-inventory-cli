@@ -71,6 +71,7 @@ func localProvenance(db *store.Store, resourceType, reason string) DataProvenanc
 // resolveRead dispatches a GET request to either the live API or local store
 // based on the --data-source flag. Returns the response data and provenance metadata.
 func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, isList bool, path string, params map[string]string, headers map[string]string) (json.RawMessage, DataProvenance, error) {
+	saveFetched(ctx, c, resourceType)
 	switch flags.dataSource {
 	case "local":
 		data, prov, err := resolveLocal(ctx, resourceType, isList, false, path, params, "user_requested")
@@ -81,22 +82,11 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		if err != nil {
 			return nil, DataProvenance{}, err
 		}
-		// PATCH (review-fixes): live still write-through caches, so a
-		// quota-spending lookup also feeds vin/history/dealers.
-		if !flags.dryRun {
-			writeThroughCache(ctx, resourceType, data)
-		}
 		return data, DataProvenance{Source: "live"}, nil
 
 	default: // "auto"
 		data, err := c.GetWithHeaders(path, params, headers)
 		if err == nil {
-			// PATCH (domain-commands-autodev): never cache a dry-run. The
-			// dry-run client returns a synthetic {"dry_run":true} object that
-			// has no VIN, which would otherwise trip the "items skipped" warning.
-			if !flags.dryRun {
-				writeThroughCache(ctx, resourceType, data)
-			}
 			return data, DataProvenance{Source: "live"}, nil
 		}
 		if !isNetworkError(err) {
@@ -116,6 +106,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 // or local store. The headers argument carries per-endpoint required headers;
 // pass nil when the endpoint declares no overrides.
 func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam string) (json.RawMessage, DataProvenance, error) {
+	saveFetched(ctx, c, resourceType)
 	switch flags.dataSource {
 	case "local":
 		return resolveLocal(ctx, resourceType, true, fetchAll, path, params, "user_requested")
@@ -125,20 +116,11 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		if err != nil {
 			return nil, DataProvenance{}, err
 		}
-		// PATCH (review-fixes): cache live results like auto does.
-		if !flags.dryRun {
-			writeThroughCache(ctx, resourceType, data)
-		}
 		return data, DataProvenance{Source: "live"}, nil
 
 	default: // "auto"
 		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam)
 		if err == nil {
-			// PATCH (domain-commands-autodev): never cache a dry-run (synthetic
-			// {"dry_run":true} response has no VIN to extract).
-			if !flags.dryRun {
-				writeThroughCache(ctx, resourceType, data)
-			}
 			return data, DataProvenance{Source: "live"}, nil
 		}
 		if !isNetworkError(err) {
@@ -150,6 +132,13 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		}
 		return fallbackData, fallbackProv, nil
 	}
+}
+
+// saveFetched stores every response the client gets from the API, so a
+// quota-spending lookup also feeds vin, history and dealers.
+// PATCH (v1-1-1-fixes).
+func saveFetched(ctx context.Context, c *client.Client, resourceType string) {
+	c.OnFetch = func(data json.RawMessage) { writeThroughCache(ctx, resourceType, data) }
 }
 
 // writeThroughCache upserts live API results into the local SQLite store so

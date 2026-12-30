@@ -179,9 +179,9 @@ The free tier is low-volume, so `sync` once and read the local cache:
 | Flag | Effect |
 |---|---|
 | `--data-source local` | Read only from the local cache; never call the API. |
-| `--data-source live` | Always call the API (no local fallback). |
+| `--data-source live` | Always call the API (no local fallback, no reuse of a recent response). |
 | `--data-source auto` | Live with local fallback when the API is unreachable (default). |
-| `--no-cache` | Bypass the on-disk HTTP response cache for this call. |
+| `--no-cache` | Do not reuse a response from the last 5 minutes. |
 
 Searches of the local cache apply the same filters, sort, and paging as the API. A ZIP radius cannot
 be checked offline, so a search with `--zip` fails there instead of returning cars from anywhere.

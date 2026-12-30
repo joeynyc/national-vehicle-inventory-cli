@@ -34,6 +34,10 @@ type Client struct {
 	// the API (retries included, dry-runs and cache hits excluded) so callers
 	// can meter quota. PATCH (quota-ledger).
 	OnRequest func(method, path string, status int)
+	// OnFetch, when set, is called with each successful response that came
+	// from the API rather than the response cache or a dry run, so an old
+	// cached answer is never saved over newer data. PATCH (v1-1-1-fixes).
+	OnFetch func(data json.RawMessage)
 }
 
 // APIError carries HTTP status information for structured exit codes.
@@ -76,10 +80,16 @@ func (c *Client) GetWithHeaders(path string, params map[string]string, headers m
 		}
 	}
 	result, _, err := c.do("GET", path, params, headers)
-	if err == nil && !c.NoCache && !c.DryRun {
+	if err != nil || c.DryRun {
+		return result, err
+	}
+	if !c.NoCache {
 		c.writeCache(path, params, result)
 	}
-	return result, err
+	if c.OnFetch != nil {
+		c.OnFetch(result)
+	}
+	return result, nil
 }
 
 func (c *Client) cacheKey(path string, params map[string]string) string {

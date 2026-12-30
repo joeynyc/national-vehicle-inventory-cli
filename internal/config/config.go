@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -126,6 +127,9 @@ func (c *Config) save() error {
 // holding the token is readable by other users, or "" when it is owner-only
 // or absent. PATCH (secure-token-handling).
 func (c *Config) FilePermissionIssue() string {
+	if runtime.GOOS == "windows" {
+		return "" // Go reports every file there as 0666 or 0444
+	}
 	fi, err := os.Stat(c.Path)
 	if err != nil {
 		return ""

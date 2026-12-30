@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -47,6 +48,11 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				return usageErr(fmt.Errorf("unsupported --format %q: must be jsonl or json", format))
 			}
 
+			if outputFile != "" {
+				if err := refuseDatabaseFile(outputFile); err != nil {
+					return usageErr(err)
+				}
+			}
 			if dbPath == "" {
 				dbPath = defaultDBPath()
 			}
@@ -55,18 +61,6 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				return fmt.Errorf("opening local database: %w\nRun 'autodev-inventory-pp-cli sync' first", err)
 			}
 			defer db.Close()
-
-			target := cmd.OutOrStdout()
-			if outputFile != "" {
-				output, err := os.Create(outputFile)
-				if err != nil {
-					return fmt.Errorf("creating output file: %w", err)
-				}
-				defer output.Close()
-				target = output
-			}
-			writer := bufio.NewWriter(target)
-			defer writer.Flush()
 
 			var items []json.RawMessage
 			if len(args) == 2 {
@@ -88,18 +82,23 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				}
 			}
 
-			switch format {
-			case "jsonl":
-				for _, item := range items {
-					fmt.Fprintln(writer, string(item))
-				}
-				if outputFile != "" {
-					fmt.Fprintf(cmd.ErrOrStderr(), "Exported %d records to %s\n", len(items), outputFile)
-				}
-			case "json":
-				enc := json.NewEncoder(writer)
-				enc.SetIndent("", "  ")
-				return enc.Encode(items)
+			if outputFile == "" {
+				return writeExport(cmd.OutOrStdout(), items, format)
+			}
+			// Created only now, so a failed read leaves an earlier export alone.
+			output, err := os.Create(outputFile)
+			if err != nil {
+				return fmt.Errorf("creating output file: %w", err)
+			}
+			err = writeExport(output, items, format)
+			if closeErr := output.Close(); err == nil {
+				err = closeErr
+			}
+			if err != nil {
+				return fmt.Errorf("writing %s: %w", outputFile, err)
+			}
+			if format == "jsonl" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Exported %d records to %s\n", len(items), outputFile)
 			}
 			return nil
 		},
@@ -111,4 +110,25 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 
 	return cmd
+}
+
+func writeExport(w io.Writer, items []json.RawMessage, format string) error {
+	writer := bufio.NewWriter(w)
+	enc := json.NewEncoder(writer)
+	if format == "json" {
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(items); err != nil {
+			return err
+		}
+		return writer.Flush()
+	}
+	// The encoder drops line breaks inside a cached listing, so each one stays
+	// on its own line. PATCH (v1-1-1-fixes).
+	enc.SetEscapeHTML(false)
+	for _, item := range items {
+		if err := enc.Encode(item); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
 }

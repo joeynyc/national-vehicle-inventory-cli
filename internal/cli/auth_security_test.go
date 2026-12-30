@@ -10,6 +10,22 @@ import (
 	"autodev-inventory-pp-cli/internal/config"
 )
 
+// TestMain keeps the developer's own key, settings and saved cars out of every
+// test: a real key would change results and could be printed on failure.
+func TestMain(m *testing.M) {
+	for _, name := range []string{"AUTO_DEV_VEHICLE_TOKEN", "AUTODEV_INVENTORY_CONFIG", "AUTODEV_INVENTORY_BASE_URL"} {
+		_ = os.Unsetenv(name)
+	}
+	home, err := os.MkdirTemp("", "autodev-test-home")
+	if err != nil {
+		panic(err)
+	}
+	_ = os.Setenv("HOME", home)
+	code := m.Run()
+	_ = os.RemoveAll(home)
+	os.Exit(code)
+}
+
 func TestSetTokenReadsFromStdinAndWritesOwnerOnly(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	cmd := newAuthSetTokenCmd(&rootFlags{configPath: cfgPath})
@@ -37,7 +53,7 @@ func TestSetTokenReadsFromStdinAndWritesOwnerOnly(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	if cfg.AuthHeader() != "Bearer sk_test_from_stdin" {
-		t.Fatalf("stored header = %q", cfg.AuthHeader())
+		t.Fatal("the stored token is not the one read from stdin")
 	}
 }
 

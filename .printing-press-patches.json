@@ -290,6 +290,24 @@
         "internal/mcp/cobratree/names.go"
       ],
       "validated_outcome": "Build, vet, race tests and make verify pass; command output matches the previous build apart from the fixes in serious-bug-fixes and clearer help text."
+    },
+    {
+      "id": "v1-1-1-fixes",
+      "summary": "Live reads always call the API, only fetched responses are saved locally, file output refuses to overwrite a SQLite database, JSONL export keeps one listing per line, live vin works without the database, doctor warns about a readable key file, and tests ignore the developer's environment.",
+      "reason": "A reused response could put an old price back, export --output could destroy the cache it reads, and a failing test could print a real API key.",
+      "files": [
+        "internal/client/client.go",
+        "internal/config/config.go",
+        "internal/cli/root.go",
+        "internal/cli/data_source.go",
+        "internal/cli/domain_commands.go",
+        "internal/cli/deliver.go",
+        "internal/cli/export.go",
+        "internal/cli/doctor.go",
+        "internal/cli/auth_security_test.go",
+        "internal/cli/v1_1_1_test.go",
+        "README.md"
+      ]
     }
   ]
 }

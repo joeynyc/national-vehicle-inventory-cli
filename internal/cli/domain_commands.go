@@ -31,20 +31,23 @@ func newVinCmd(flags *rootFlags) *cobra.Command {
 		Example: "  autodev-inventory-pp-cli vin 1GCUDEED0PZ000000 --json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			db, err := store.OpenWithContext(cmd.Context(), defaultDBPath())
-			if err != nil {
-				return fmt.Errorf("opening local database: %w", err)
-			}
-			defer db.Close()
-
 			vin := strings.ToUpper(strings.TrimSpace(args[0]))
 			// PATCH (review-fixes): --data-source live skips the cache read
-			// so it always calls the API, as documented.
+			// so it always calls the API, as documented. It does not open the
+			// database either, so it works when that is damaged.
 			var data json.RawMessage
 			if flags.dataSource != "live" {
+				db, err := store.OpenWithContext(cmd.Context(), defaultDBPath())
+				if err != nil {
+					return fmt.Errorf("opening local database: %w", err)
+				}
+				defer db.Close()
 				data, err = db.Get(listingsResourceType, vin)
 				if err != nil {
 					return err
+				}
+				if data != nil && isTerminal(cmd.OutOrStdout()) {
+					printProvenance(cmd, 1, localProvenance(db, listingsResourceType, "cached"))
 				}
 			}
 			if data == nil {
@@ -64,8 +67,6 @@ func newVinCmd(flags *rootFlags) *cobra.Command {
 				}
 				printProvenance(cmd, 1, prov)
 				data = extractResponseData(live)
-			} else if isTerminal(cmd.OutOrStdout()) {
-				printProvenance(cmd, 1, localProvenance(db, listingsResourceType, "cached"))
 			}
 			return printOutputWithFlags(cmd.OutOrStdout(), data, flags)
 		},
