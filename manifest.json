@@ -2,10 +2,10 @@
   "manifest_version": "0.3",
   "name": "autodev-inventory-pp-mcp",
   "display_name": "Auto Dev Vehicle",
-  "version": "3.4.3",
+  "version": "1.1.0",
   "description": "Auto Dev Vehicle API surface as MCP tools.",
   "author": {
-    "name": "CLI Printing Press"
+    "name": "joeynyc"
   },
   "license": "Apache-2.0",
   "server": {

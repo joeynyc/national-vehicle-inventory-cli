@@ -5,8 +5,8 @@ info:
   description: >
     OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev
     Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage,
-    dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month,
- free Starter tier). Auth is a Bearer token in the Authorization
+    dealer, VIN, specs) and has a genuinely usable free Starter tier (1,000
+    calls/month). Auth is a Bearer token in the Authorization
     header. This spec is scoped to active listing search and single-VIN lookup,
     the first production workflow for the CLI.
 servers:
@@ -140,7 +140,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-            maximum: 500
+            maximum: 100
             default: 20
           description: Results per page (1-100 requested; the API may return fewer on lower tiers, and sync pages until the reported total is reached).
           example: 20
@@ -178,7 +178,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Listing"
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Listing"
         "401":
           description: Invalid or missing API key.
         "404":

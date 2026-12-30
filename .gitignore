@@ -1,15 +1,8 @@
 .DS_Store
 bin/
-.venv/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/
 dist/
 build/
-*.egg-info/
 .env
-inventory.sqlite3
 *.sqlite
 *.sqlite3
 *.db

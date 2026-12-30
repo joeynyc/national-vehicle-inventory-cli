@@ -1,10 +1,12 @@
+version: "2"
+
 linters:
   enable:
     - errorlint
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
+  exclusions:
+    # Unchecked Close, Flush and Fprint* results.
+    presets:
+      - std-error-handling
 
 formatters:
   enable:
