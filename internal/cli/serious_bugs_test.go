@@ -193,6 +193,21 @@ func TestPartialSyncsKeepTheCheckpoint(t *testing.T) {
 		if got, want := plainSyncFilter(), lastWeek.UTC().Format("2006-01-02T15:04:05")+"-"; got != want {
 			t.Errorf("%v: next sync filtered from %q, want %q", partial, got, want)
 		}
+
+		// An interrupted sync still resumes at its page afterwards.
+		api.pages["2"] = []string{"VIN2"}
+		api.failOn = "2"
+		if _, err := runCLI(t, "sync", "--full"); err == nil {
+			t.Fatal("sync with a failing page must fail")
+		}
+		api.failOn = ""
+		if _, err := runCLI(t, append([]string{"sync"}, partial...)...); err != nil {
+			t.Fatal(err)
+		}
+		plainSyncFilter()
+		if got := api.queries[0].Get("page"); got != "2" {
+			t.Errorf("%v: interrupted sync resumed at page %q, want 2", partial, got)
+		}
 	}
 }
 

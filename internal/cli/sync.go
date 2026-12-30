@@ -237,7 +237,7 @@ Exit codes & warnings:
 	// the free Auto.dev tier — each page is up to 100 listings (one API call).
 	// Raise with --max-pages (0 = unlimited) when you intentionally want more.
 	cmd.Flags().IntVar(&maxPages, "max-pages", 5, "Maximum pages to fetch per resource (0 = unlimited; cap-hit emits a sync_warning event)")
-	cmd.Flags().BoolVar(&latestOnly, "latest-only", false, "Refresh head of each resource only; clears resume cursor and caps pages at 1. Mutually exclusive with --since (--since wins).")
+	cmd.Flags().BoolVar(&latestOnly, "latest-only", false, "Refresh head of each resource only; caps pages at 1 and leaves the resume point alone. Mutually exclusive with --since (--since wins).")
 	cmd.Flags().BoolVar(&strict, "strict", false, "Exit non-zero on any per-resource failure (default: only critical failures or all-resource failure exit non-zero).")
 
 	return cmd
@@ -261,9 +261,10 @@ func syncResource(c interface {
 	var totalCount int
 
 	cursor, lastSynced, _, _ := db.GetSyncState(resource)
-	// These two leave a gap behind them, so they must not move the point the
-	// next plain sync starts from.
-	partial := latestOnly || since.After(lastSynced)
+	// A partial run leaves a gap behind it: updates since the last sync, or the
+	// pages an interrupted one still has to fetch. It never writes the saved
+	// state, so the next plain sync continues as if it had not happened.
+	partial := latestOnly || !since.IsZero() && (cursor != "" || since.After(lastSynced))
 	if full || latestOnly || !since.IsZero() {
 		cursor = "" // a saved page number belongs to a different query
 	}
@@ -272,12 +273,15 @@ func syncResource(c interface {
 	// resumed run keeps the start time of the run it finishes. It needs no date
 	// filter: results are newest first, so page N is the same with or without.
 	syncedAt := started
-	if cursor != "" || partial {
+	if cursor != "" {
 		syncedAt = lastSynced
-	} else if since.IsZero() && !full {
+	} else if since.IsZero() && !full && !latestOnly {
 		since = lastSynced
 	}
 	saveState := func(cursor string) error {
+		if partial {
+			return nil
+		}
 		rows, err := db.Count(resource)
 		if err != nil {
 			return err

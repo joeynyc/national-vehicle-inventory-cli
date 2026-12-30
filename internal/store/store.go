@@ -647,8 +647,7 @@ func (s *Store) UpsertBatch(resourceType string, items []json.RawMessage) (int, 
 }
 
 // SaveSyncState records how far a sync got. syncedAt is the moment the stored
-// data is complete up to, which the next incremental sync starts from; a zero
-// time means no complete sync has happened yet.
+// data is complete up to, which the next incremental sync starts from.
 func (s *Store) SaveSyncState(resourceType, cursor string, count int, syncedAt time.Time) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -657,18 +656,16 @@ func (s *Store) SaveSyncState(resourceType, cursor string, count int, syncedAt t
 		 VALUES (?, ?, ?, ?)
 		 ON CONFLICT(resource_type) DO UPDATE SET last_cursor = excluded.last_cursor,
 		 last_synced_at = excluded.last_synced_at, total_count = excluded.total_count`,
-		resourceType, cursor, sql.NullTime{Time: syncedAt.UTC(), Valid: !syncedAt.IsZero()}, count,
+		resourceType, cursor, syncedAt.UTC(), count,
 	)
 	return err
 }
 
 func (s *Store) GetSyncState(resourceType string) (cursor string, lastSynced time.Time, count int, err error) {
-	var synced sql.NullTime
 	err = s.db.QueryRow(
 		`SELECT last_cursor, last_synced_at, total_count FROM sync_state WHERE resource_type = ?`,
 		resourceType,
-	).Scan(&cursor, &synced, &count)
-	lastSynced = synced.Time
+	).Scan(&cursor, &lastSynced, &count)
 	if err == sql.ErrNoRows {
 		return "", time.Time{}, 0, nil
 	}
