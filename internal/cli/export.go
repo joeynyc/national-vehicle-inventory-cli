@@ -113,10 +113,14 @@ func writeExportFile(path string, items []json.RawMessage, format string) error 
 	existing, statErr := os.Stat(path)
 	special := statErr == nil && !existing.Mode().IsRegular() // a pipe or device
 	target, mode := path, os.O_WRONLY
+	perm := os.FileMode(0o666) // the umask applies, as with os.Create
+	if statErr == nil {
+		perm = existing.Mode().Perm() // never looser than the file it replaces
+	}
 	if !special {
 		target, mode = fmt.Sprintf("%s.%d.tmp", path, os.Getpid()), os.O_WRONLY|os.O_CREATE|os.O_EXCL
 	}
-	output, err := os.OpenFile(target, mode, 0o666) // the umask applies, as with os.Create
+	output, err := os.OpenFile(target, mode, perm)
 	if err != nil {
 		return err
 	}
@@ -128,7 +132,7 @@ func writeExportFile(path string, items []json.RawMessage, format string) error 
 		return err
 	}
 	if err == nil && statErr == nil {
-		err = os.Chmod(target, existing.Mode().Perm())
+		err = os.Chmod(target, perm) // restore what the umask removed
 	}
 	if err == nil {
 		err = os.Rename(target, path)

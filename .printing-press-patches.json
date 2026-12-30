@@ -306,7 +306,10 @@
         "internal/cli/doctor.go",
         "internal/cli/auth_security_test.go",
         "internal/cli/v1_1_1_test.go",
-        "README.md"
+        "internal/cli/review_fixes_test.go",
+        "README.md",
+        "RELEASE_NOTES.md",
+        "manifest.json"
       ]
     }
   ]
