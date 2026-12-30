@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -49,7 +50,7 @@ func TestStoreWrite_NoSQLITE_BUSY_HighConcurrency(t *testing.T) {
 				errCh <- fmt.Errorf("UpsertBatch goroutine %d: %w", gid, err)
 				return
 			}
-			if err := s.SaveSyncState(rt, fmt.Sprintf("cursor-%d", gid), itemsPerBatch); err != nil {
+			if err := s.SaveSyncState(rt, fmt.Sprintf("cursor-%d", gid), itemsPerBatch, time.Now()); err != nil {
 				errCh <- fmt.Errorf("SaveSyncState goroutine %d: %w", gid, err)
 				return
 			}

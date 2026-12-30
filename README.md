@@ -183,6 +183,9 @@ The free tier is low-volume, so `sync` once and read the local cache:
 | `--data-source auto` | Live with local fallback when the API is unreachable (default). |
 | `--no-cache` | Bypass the on-disk HTTP response cache for this call. |
 
+Searches of the local cache apply the same filters, sort, and paging as the API. A ZIP radius cannot
+be checked offline, so a search with `--zip` fails there instead of returning cars from anywhere.
+
 `sync --max-pages N` bounds how many pages a sync pulls (default `5`; `0` = unlimited). Each page
 requests up to `--limit` results; the API may return fewer on lower tiers, and sync keeps paging by
 the reported total until exhausted or the cap is hit. `search-vehicle --all` pages through every

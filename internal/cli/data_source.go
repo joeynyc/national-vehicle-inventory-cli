@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -127,20 +128,25 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		// Network error — try local fallback
 		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, isList, path, params, "api_unreachable")
 		if fallbackErr != nil {
-			return nil, DataProvenance{}, fmt.Errorf("API unreachable and no local data. Run 'autodev-inventory-pp-cli sync' to enable offline access.\n\nOriginal error: %w", err)
+			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
 		}
 		return fallbackData, attachFreshness(fallbackProv, flags), nil
 	}
 }
 
 // resolvePaginatedRead dispatches a paginated GET request to either the live API
-// or local store. When local, skips pagination and returns all synced data. The
-// headers argument carries per-endpoint required headers; pass nil when the
-// endpoint declares no overrides.
+// or local store. The headers argument carries per-endpoint required headers;
+// pass nil when the endpoint declares no overrides.
 func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam, nextCursorPath, hasMoreField string) (json.RawMessage, DataProvenance, error) {
+	localParams := params
+	if fetchAll {
+		localParams = maps.Clone(params)
+		delete(localParams, "page")
+		delete(localParams, "limit")
+	}
 	switch flags.dataSource {
 	case "local":
-		data, prov, err := resolveLocal(ctx, resourceType, true, path, params, "user_requested")
+		data, prov, err := resolveLocal(ctx, resourceType, true, path, localParams, "user_requested")
 		return data, attachFreshness(prov, flags), err
 
 	case "live":
@@ -167,9 +173,9 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		if !isNetworkError(err) {
 			return nil, DataProvenance{}, err
 		}
-		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, true, path, params, "api_unreachable")
+		fallbackData, fallbackProv, fallbackErr := resolveLocal(ctx, resourceType, true, path, localParams, "api_unreachable")
 		if fallbackErr != nil {
-			return nil, DataProvenance{}, fmt.Errorf("API unreachable and no local data. Run 'autodev-inventory-pp-cli sync' to enable offline access.\n\nOriginal error: %w", err)
+			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
 		}
 		return fallbackData, attachFreshness(fallbackProv, flags), nil
 	}
@@ -245,10 +251,9 @@ func writeThroughCache(ctx context.Context, resourceType string, data json.RawMe
 	}
 }
 
-// resolveLocal reads data from the local SQLite store.
-// Note: local reads return ALL synced data for the resource type. Endpoint-specific
-// filters (query params, path scoping like /teams/{id}/users) are NOT applied locally.
-// The provenance metadata includes "unscoped":true when params were present but not applied.
+// resolveLocal reads data from the local SQLite store. PATCH
+// (serious-bug-fixes): list reads apply the same filters, sort and paging the
+// API would, and fail rather than ignore one that cannot be applied offline.
 func resolveLocal(ctx context.Context, resourceType string, isList bool, path string, params map[string]string, reason string) (json.RawMessage, DataProvenance, error) {
 	db, err := openStoreForRead(ctx, "autodev-inventory-pp-cli")
 	if err != nil {
@@ -260,11 +265,6 @@ func resolveLocal(ctx context.Context, resourceType string, isList bool, path st
 	defer db.Close()
 
 	prov := localProvenance(db, resourceType, reason)
-
-	// Warn if endpoint had filters that local reads can't reproduce
-	if len(params) > 0 {
-		fmt.Fprintf(os.Stderr, "warning: local data is unfiltered — endpoint filters are not applied to cached data\n")
-	}
 
 	if isList {
 		raw, err := db.List(resourceType, 0) // 0 = no limit, return all synced data
@@ -283,6 +283,10 @@ func resolveLocal(ctx context.Context, resourceType string, isList bool, path st
 		}
 		if len(items) == 0 {
 			return nil, DataProvenance{}, fmt.Errorf("no local data for %q. Run 'autodev-inventory-pp-cli sync' first", resourceType)
+		}
+		items, err = queryCachedListings(items, params)
+		if err != nil {
+			return nil, DataProvenance{}, err
 		}
 		// Marshal []json.RawMessage into a single JSON array
 		data, err := json.Marshal(items)

@@ -93,7 +93,12 @@ func OpenWithContext(ctx context.Context, dbPath string) (*Store, error) {
 		return nil, err
 	}
 
-	db, err := sql.Open("sqlite", dbPath+"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000&_foreign_keys=ON&_temp_store=MEMORY&_mmap_size=268435456")
+	// PATCH (serious-bug-fixes): modernc.org/sqlite only reads settings given
+	// as _pragma=name(value) and silently ignores any other spelling.
+	// _txlock=immediate makes a transaction wait for the write lock up front;
+	// one that reads first and then writes would fail at once instead. WAL is
+	// a property of the file rather than the connection; migrate turns it on.
+	db, err := sql.Open("sqlite", dbPath+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(ON)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(268435456)")
 	if err != nil {
 		return nil, fmt.Errorf("opening database: %w", err)
 	}
@@ -118,12 +123,17 @@ func OpenWithContext(ctx context.Context, dbPath string) (*Store, error) {
 // in place. The parent directory is not chmodded: --db may point into a
 // shared directory the CLI does not own. PATCH (review-fixes).
 func restrictDBFiles(dbPath string) error {
-	f, err := os.OpenFile(dbPath, os.O_RDONLY|os.O_CREATE, 0o600)
-	if err != nil {
-		return fmt.Errorf("creating database file: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("creating database file: %w", err)
+	// Never open a file that already exists: closing it would drop every POSIX
+	// lock this process holds on it through another Store, and SQLite would
+	// then lose or corrupt concurrent writes. PATCH (serious-bug-fixes).
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		f, err := os.OpenFile(dbPath, os.O_RDONLY|os.O_CREATE, 0o600)
+		if err != nil {
+			return fmt.Errorf("creating database file: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("creating database file: %w", err)
+		}
 	}
 	for _, p := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
 		_ = os.Chmod(p, 0o600) // best-effort: a missing sidecar or foreign owner is not fatal
@@ -283,6 +293,12 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	if current > StoreSchemaVersion {
 		return fmt.Errorf("database schema version %d is newer than supported version %d; upgrade the CLI binary or open an older database", current, StoreSchemaVersion)
+	}
+
+	// SQLite refuses this at once, without the busy timeout, while another
+	// process is doing the same to a new database.
+	if err := execWithBusyRetry(ctx, conn, "PRAGMA journal_mode=WAL", "enabling WAL", deadline); err != nil {
+		return err
 	}
 
 	migrations := []string{
@@ -857,7 +873,9 @@ func (s *Store) UpsertBatch(resourceType string, items []json.RawMessage) (int, 
 	return stored, extractFailures, nil
 }
 
-func (s *Store) SaveSyncState(resourceType, cursor string, count int) error {
+// SaveSyncState records how far a sync got. syncedAt is the moment the stored
+// data is complete up to, which the next incremental sync starts from.
+func (s *Store) SaveSyncState(resourceType, cursor string, count int, syncedAt time.Time) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	_, err := s.db.Exec(
@@ -865,7 +883,7 @@ func (s *Store) SaveSyncState(resourceType, cursor string, count int) error {
 		 VALUES (?, ?, ?, ?)
 		 ON CONFLICT(resource_type) DO UPDATE SET last_cursor = excluded.last_cursor,
 		 last_synced_at = excluded.last_synced_at, total_count = excluded.total_count`,
-		resourceType, cursor, time.Now(), count,
+		resourceType, cursor, syncedAt.UTC(), count,
 	)
 	return err
 }

@@ -228,6 +228,38 @@
         "internal/cli/review_fixes_test.go"
       ],
       "validated_outcome": "export emits all 250 of 250 cached rows; a missing VIN exits 3 with empty stdout; logout leaves no env or file token; a 0644 data.db is 0600 after reopen; live vin makes one API call over a cached hit and caches the result."
+    },
+    {
+      "id": "serious-bug-fixes",
+      "summary": "Incremental sync filters on updatedAt and accepts an empty page, cached searches apply the API's filters, --csv and --quiet work when piped, SQLite settings take effect, read-only MCP tools refuse --deliver, and make verify ignores the user's config.",
+      "reason": "Every sync after the first failed because Auto.dev rejects the generated since parameter; offline searches returned every cached car; parallel commands lost writes because modernc.org/sqlite ignores _journal_mode-style settings; a read-only tool could empty a file; the Makefile proof could overwrite a real API key.",
+      "files": [
+        "internal/cli/sync.go",
+        "internal/cli/local_query.go",
+        "internal/cli/data_source.go",
+        "internal/cli/helpers.go",
+        "internal/cli/listings_search-vehicle.go",
+        "internal/cli/listings_get-by-vin.go",
+        "internal/cli/analytics.go",
+        "internal/cli/agent_context.go",
+        "internal/cli/root.go",
+        "internal/cli/serious_bugs_test.go",
+        "internal/store/store.go",
+        "internal/store/connection_test.go",
+        "internal/mcp/cobratree/shellout.go",
+        "internal/mcp/cobratree/typemap.go",
+        "internal/mcp/cobratree/walker.go",
+        "internal/mcp/cobratree/readonly_test.go",
+        "Makefile",
+        "README.md"
+      ],
+      "validated_outcome": "Tests cover each fix. Against the real API a second sync returned HTTP 400 before and succeeds now. 1,600 parallel lookups lost no saves.",
+      "deferred_to_upstream": [
+        {
+          "feature": "Spec-driven incremental sync parameter, working SQLite connection settings, and read-only MCP tools that cannot write",
+          "reason": "The generator emits all three defects for every printed CLI."
+        }
+      ]
     }
   ]
 }

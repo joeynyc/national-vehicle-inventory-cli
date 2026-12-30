@@ -248,7 +248,7 @@ func newVersionCliCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print version",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("autodev-inventory-pp-cli %s\n", version)
+			fmt.Fprintf(cmd.OutOrStdout(), "autodev-inventory-pp-cli %s\n", version)
 		},
 	}
 }

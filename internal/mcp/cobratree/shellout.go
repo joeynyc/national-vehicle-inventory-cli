@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,7 +16,11 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-func shellOutToCLI(cliPath func() (string, error), commandPath []string) server.ToolHandlerFunc {
+// shellOutToCLI runs a mirrored command. PATCH (serious-bug-fixes): --deliver
+// writes files and posts to URLs, so a tool advertised as read-only refuses it.
+// Checked on the final arguments because callers can send names that are not in
+// the tool's schema.
+func shellOutToCLI(cliPath func() (string, error), commandPath []string, readOnly bool) server.ToolHandlerFunc {
 	lookupPath, lookupErr := cliPath()
 	prefixArgs := append([]string{}, commandPath...)
 	return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
@@ -27,6 +32,11 @@ func shellOutToCLI(cliPath func() (string, error), commandPath []string) server.
 		finalArgs = append(finalArgs, cliArgsFromMCP(args)...)
 		if raw, _ := args["args"].(string); strings.TrimSpace(raw) != "" {
 			finalArgs = append(finalArgs, splitShellArgs(raw)...)
+		}
+		if readOnly && slices.ContainsFunc(finalArgs, func(a string) bool {
+			return a == "--deliver" || strings.HasPrefix(a, "--deliver=")
+		}) {
+			return mcplib.NewToolResultError("this tool is read-only and does not accept --deliver"), nil
 		}
 		cmd := exec.CommandContext(ctx, lookupPath, finalArgs...)
 		out, err := cmd.CombinedOutput()

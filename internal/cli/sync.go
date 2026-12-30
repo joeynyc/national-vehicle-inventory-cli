@@ -97,44 +97,25 @@ Exit codes & warnings:
 				resources = defaultSyncResources()
 			}
 
-			// --full: clear all sync cursors before starting
-			if full {
-				for _, resource := range resources {
-					_ = db.SaveSyncState(resource, "", 0)
-				}
-			}
-
-			// --latest-only narrows to the first page of each resource
-			// ignoring the historical resume cursor. We cap maxPages at 1
-			// here rather than re-interpreting it downstream so the rest
-			// of the sync loop stays oblivious. Mutually-useful with
-			// --since: if the user set --since, that threshold still wins
-			// and we don't short-circuit historical context they asked for.
+			// --full and --latest-only both start at page 1 with no date filter.
+			// The saved state is left alone until a page is stored, so a failed
+			// run does not make the next incremental sync skip listings.
+			fromStart := full
 			if latestOnly {
 				if since == "" {
 					maxPages = 1
-					// Clear the cursor so we start from the head each time;
-					// the goal of --latest-only is "refresh the top" not
-					// "resume from wherever I left off".
-					for _, resource := range resources {
-						existing, _, _, _ := db.GetSyncState(resource)
-						if existing != "" {
-							_ = db.SaveSyncState(resource, "", 0)
-						}
-					}
+					fromStart = true
 				} else if humanFriendly {
 					fmt.Fprintln(os.Stderr, "warning: --latest-only ignored because --since is set; --since takes precedence")
 				}
 			}
 
-			// Resolve --since into an RFC3339 timestamp
-			sinceTS := ""
+			var sinceTime time.Time
 			if since != "" {
-				ts, err := parseSinceDuration(since)
+				sinceTime, err = parseSinceDuration(since)
 				if err != nil {
 					return fmt.Errorf("invalid --since value %q: %w", since, err)
 				}
-				sinceTS = ts.Format(time.RFC3339)
 			}
 
 			// Worker pool: produce resources, N workers consume
@@ -152,7 +133,7 @@ Exit codes & warnings:
 				go func() {
 					defer wg.Done()
 					for resource := range work {
-						res := syncResource(c, db, resource, sinceTS, full, maxPages)
+						res := syncResource(c, db, resource, sinceTime, fromStart, maxPages)
 						results <- res
 					}
 				}()
@@ -250,7 +231,7 @@ Exit codes & warnings:
 
 	cmd.Flags().StringSliceVar(&resources, "resources", nil, "Comma-separated resource types to sync")
 	cmd.Flags().BoolVar(&full, "full", false, "Full resync (ignore previous checkpoint)")
-	cmd.Flags().StringVar(&since, "since", "", "Incremental sync duration (e.g. 7d, 24h, 1w, 30m)")
+	cmd.Flags().StringVar(&since, "since", "", "Only sync listings updated within this long (e.g. 7d, 24h, 1w, 30m)")
 	cmd.Flags().IntVar(&concurrency, "concurrency", 4, "Number of parallel sync workers")
 	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 	// PATCH (domain-commands-autodev): default lowered from 100 to 5 to protect
@@ -264,11 +245,12 @@ Exit codes & warnings:
 }
 
 // syncResource handles the full paginated sync of a single resource.
-// It resumes from the last cursor unless sinceTS or full mode overrides it.
+// It resumes an interrupted run from its saved page unless since or fromStart
+// overrides that; otherwise it asks only for listings updated since last sync.
 func syncResource(c interface {
 	Get(string, map[string]string) (json.RawMessage, error)
 	RateLimit() float64
-}, db *store.Store, resource, sinceTS string, full bool, maxPages int) syncResult {
+}, db *store.Store, resource string, since time.Time, fromStart bool, maxPages int) syncResult {
 	started := time.Now()
 
 	if !humanFriendly {
@@ -278,19 +260,27 @@ func syncResource(c interface {
 	path := syncResourcePath(resource)
 	var totalCount int
 
-	// Resume cursor from sync_state (unless --full cleared it)
-	existingCursor, lastSynced, _, _ := db.GetSyncState(resource)
-
-	// Determine the since param value:
-	// 1. Explicit --since flag takes priority
-	// 2. Otherwise use last_synced_at from sync_state for incremental sync
-	sinceParam := determineSinceParam()
-	effectiveSince := sinceTS
-	if effectiveSince == "" && !lastSynced.IsZero() && !full {
-		effectiveSince = lastSynced.Format(time.RFC3339)
+	cursor, lastSynced, _, _ := db.GetSyncState(resource)
+	if fromStart || !since.IsZero() {
+		cursor = "" // a saved page number belongs to a different query
 	}
-
-	cursor := existingCursor
+	// PATCH (serious-bug-fixes): last_synced_at records when a run STARTED, so
+	// listings that change while it is running are picked up next time. A
+	// resumed run keeps the start time of the run it finishes. It needs no date
+	// filter: results are newest first, so page N is the same with or without.
+	syncedAt := started
+	if cursor != "" {
+		syncedAt = lastSynced
+	} else if since.IsZero() && !fromStart {
+		since = lastSynced
+	}
+	saveState := func(cursor string) error {
+		rows, err := db.Count(resource)
+		if err != nil {
+			return err
+		}
+		return db.SaveSyncState(resource, cursor, rows, syncedAt)
+	}
 	pageSize := determinePaginationDefaults()
 
 	var progressCount int64
@@ -329,9 +319,11 @@ func syncResource(c interface {
 			params[pageSize.cursorParam] = cursor
 		}
 
-		// Set since filter
-		if effectiveSince != "" {
-			params[sinceParam] = effectiveSince
+		// PATCH (serious-bug-fixes): Auto.dev has no "since" parameter and
+		// rejects unknown ones with a 400. Its updatedAt filter takes a UTC
+		// time, and the trailing dash means "from then on".
+		if !since.IsZero() {
+			params["updatedAt"] = since.UTC().Format("2006-01-02T15:04:05") + "-"
 		}
 
 		data, err := c.Get(path, params)
@@ -364,6 +356,9 @@ func syncResource(c interface {
 		// Strategy: try array first, then common wrapper keys.
 		items, nextCursor, hasMore := extractPageItems(data, pageSize.cursorParam)
 
+		if isEmptyList(data) {
+			break // nothing (more) to fetch
+		}
 		if len(items) == 0 {
 			// Single object response - try to store as-is
 			if err := upsertSingleObject(db, resource, data); err != nil {
@@ -443,7 +438,7 @@ func syncResource(c interface {
 		}
 
 		// Save cursor after each page for resumability
-		if err := db.SaveSyncState(resource, nextCursor, totalCount); err != nil {
+		if err := saveState(nextCursor); err != nil {
 			// Non-fatal: log and continue
 			fmt.Fprintf(os.Stderr, "\nwarning: failed to save sync state for %s: %v\n", resource, err)
 		}
@@ -455,7 +450,7 @@ func syncResource(c interface {
 			if humanFriendly {
 				fmt.Fprintf(os.Stderr, "\n  %s: reached --max-pages limit (%d pages, %d items)\n", resource, maxPages, totalCount)
 			} else {
-				fmt.Fprintf(os.Stderr, `{"event":"sync_warning","resource":"%s","reason":"max_pages_cap_hit","message":"reached --max-pages cap of %d; data may be truncated. Re-run with --max-pages 0 (unlimited) or higher to verify."}`+"\n", resource, maxPages)
+				fmt.Fprintf(os.Stderr, `{"event":"sync_warning","resource":"%s","reason":"max_pages_cap_hit","message":"reached --max-pages cap of %d; data may be truncated. Re-run with --full and a higher --max-pages (0 = unlimited) to fetch the rest."}`+"\n", resource, maxPages)
 			}
 			break
 		}
@@ -492,7 +487,9 @@ func syncResource(c interface {
 	}
 
 	// Final sync state: clear cursor (sync is complete), update count
-	_ = db.SaveSyncState(resource, "", totalCount)
+	if err := saveState(""); err != nil {
+		fmt.Fprintf(os.Stderr, "\nwarning: failed to save sync state for %s: %v\n", resource, err)
+	}
 
 	// F4b symptom probe: if items were consumed and successfully
 	// extracted (extractFailures < consumed) but nothing landed in
@@ -536,9 +533,20 @@ func determinePaginationDefaults() paginationDefaults {
 	}
 }
 
-// determineSinceParam returns the query parameter name for incremental sync filtering.
-func determineSinceParam() string {
-	return "since"
+// isEmptyList reports whether a response is a valid list with no items, as
+// opposed to an error object or a body that is not a list at all.
+func isEmptyList(data json.RawMessage) bool {
+	var items []json.RawMessage
+	if json.Unmarshal(data, &items) != nil {
+		var envelope struct {
+			Data []json.RawMessage `json:"data"`
+		}
+		if json.Unmarshal(data, &envelope) != nil {
+			return false
+		}
+		items = envelope.Data
+	}
+	return items != nil && len(items) == 0
 }
 
 // extractPageItems attempts to extract an array of items and pagination cursor from a response.

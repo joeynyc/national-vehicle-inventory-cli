@@ -90,7 +90,9 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 			// For JSON output, wrap with provenance envelope before passing through flags.
 			// --select wins over --compact when both are set; --compact only runs when
 			// no explicit fields were requested.
-			if flags.asJSON || !isTerminal(cmd.OutOrStdout()) {
+			// PATCH (serious-bug-fixes): an explicit --csv or --quiet also
+			// applies when stdout is piped or redirected to a file.
+			if !flags.csv && !flags.quiet && (flags.asJSON || !isTerminal(cmd.OutOrStdout())) {
 				filtered := data
 				if flags.selectFields != "" {
 					filtered = filterFields(filtered, flags.selectFields)

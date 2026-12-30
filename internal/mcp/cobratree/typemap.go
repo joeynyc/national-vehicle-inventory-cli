@@ -25,6 +25,9 @@ func toolOptionsForFlags(cmd *cobra.Command) []mcplib.ToolOption {
 			return
 		}
 		seen[flag.Name] = true
+		if flag.Name == "deliver" && isMCPReadOnly(cmd) {
+			return
+		}
 		opts = append(opts, toolOptionForFlag(flag))
 	}
 	cmd.InheritedFlags().VisitAll(addFlag)

@@ -6,6 +6,8 @@ package cli
 import (
 	"autodev-inventory-pp-cli/internal/client"
 	"autodev-inventory-pp-cli/internal/cliutil"
+	"bytes"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -648,46 +650,83 @@ func compactObjectFields(obj map[string]any) json.RawMessage {
 	return result
 }
 
-// printCSV renders JSON arrays as CSV with header row.
+// printCSV renders an object, or an array of objects, as CSV with a header
+// row. PATCH (serious-bug-fixes): nested objects become dotted columns such as
+// vehicle.make, and numbers keep the digits the API sent.
 func printCSV(w io.Writer, data json.RawMessage) error {
-	var items []map[string]any
-	if err := json.Unmarshal(data, &items); err != nil || len(items) == 0 {
-		// Single object or empty - just print as JSON
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err != nil {
 		fmt.Fprintln(w, string(data))
 		return nil
 	}
-	// Collect all keys for header
-	keySet := map[string]bool{}
-	for _, item := range items {
-		for k := range item {
-			keySet[k] = true
+	items, isArray := value.([]any)
+	if !isArray {
+		items = []any{value}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	columns := map[string]bool{}
+	nulls := map[string]bool{}
+	parents := map[string]bool{}
+	rows := make([]map[string]string, len(items))
+	for i, item := range items {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			fmt.Fprintln(w, string(data))
+			return nil
 		}
-	}
-	var keys []string
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	// Header
-	fmt.Fprintln(w, strings.Join(keys, ","))
-	// Rows
-	for _, item := range items {
-		var vals []string
-		for _, k := range keys {
-			v := item[k]
-			if v == nil {
-				vals = append(vals, "")
-			} else {
-				s := fmt.Sprintf("%v", v)
-				if strings.ContainsAny(s, ",\"\n") {
-					s = `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+		row := map[string]string{}
+		var flatten func(prefix string, obj map[string]any)
+		flatten = func(prefix string, obj map[string]any) {
+			for k, v := range obj {
+				name := prefix + k
+				switch tv := v.(type) {
+				case nil:
+					nulls[name] = true
+				case map[string]any:
+					parents[name] = true
+					flatten(name+".", tv)
+				case []any:
+					raw, _ := json.Marshal(tv)
+					row[name] = string(raw)
+				default:
+					row[name] = fmt.Sprintf("%v", tv)
 				}
-				vals = append(vals, s)
 			}
 		}
-		fmt.Fprintln(w, strings.Join(vals, ","))
+		flatten("", obj)
+		for name := range row {
+			columns[name] = true
+		}
+		rows[i] = row
 	}
-	return nil
+	// A null field still gets a column, unless other rows show it is an object.
+	for name := range nulls {
+		if !parents[name] {
+			columns[name] = true
+		}
+	}
+
+	header := make([]string, 0, len(columns))
+	for name := range columns {
+		header = append(header, name)
+	}
+	sort.Strings(header)
+	cw := csv.NewWriter(w)
+	_ = cw.Write(header) // Error below reports any write failure
+	record := make([]string, len(header))
+	for _, row := range rows {
+		for i, name := range header {
+			record[i] = row[name]
+		}
+		_ = cw.Write(record)
+	}
+	cw.Flush()
+	return cw.Error()
 }
 
 // printOutput auto-detects arrays and renders as tables, or prints raw JSON for objects.
