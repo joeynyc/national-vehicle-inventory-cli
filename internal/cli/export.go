@@ -48,7 +48,7 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 			}
 
 			if dbPath == "" {
-				dbPath = defaultDBPath("autodev-inventory-pp-cli")
+				dbPath = defaultDBPath()
 			}
 			db, err := store.OpenReadOnlyContext(cmd.Context(), dbPath)
 			if err != nil {
@@ -57,9 +57,8 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 			defer db.Close()
 
 			var target io.Writer = cmd.OutOrStdout()
-			var output *os.File
 			if outputFile != "" {
-				output, err = os.Create(outputFile)
+				output, err := os.Create(outputFile)
 				if err != nil {
 					return fmt.Errorf("creating output file: %w", err)
 				}

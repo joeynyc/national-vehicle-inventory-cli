@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ func RegisterTools(s *server.MCPServer) {
 			mcplib.WithDestructiveHintAnnotation(false),
 			mcplib.WithOpenWorldHintAnnotation(true),
 		),
-		makeAPIHandler("GET", "/listings/{vin}", []string{"vin"}),
+		makeAPIHandler("/listings/{vin}", []string{"vin"}),
 	)
 	s.AddTool(
 		mcplib.NewTool("listings_search-vehicle",
@@ -59,9 +60,8 @@ func RegisterTools(s *server.MCPServer) {
 			mcplib.WithDestructiveHintAnnotation(false),
 			mcplib.WithOpenWorldHintAnnotation(true),
 		),
-		makeAPIHandler("GET", "/listings", []string{}),
+		makeAPIHandler("/listings", []string{}),
 	)
-	// SQL tool — ad-hoc analysis on synced data without API calls
 	s.AddTool(
 		mcplib.NewTool("sql",
 			mcplib.WithDescription("Run read-only SQL against local database. Use for ad-hoc analysis, aggregations, and joins across synced resources. Requires sync first."),
@@ -72,8 +72,6 @@ func RegisterTools(s *server.MCPServer) {
 		handleSQL,
 	)
 
-	// Context tool — front-loaded domain knowledge for agents.
-	// Call this first to understand the API taxonomy, query patterns, and capabilities.
 	s.AddTool(
 		mcplib.NewTool("context",
 			mcplib.WithDescription("Get API domain context: resource taxonomy, auth requirements, query tips, and unique capabilities. Call this first."),
@@ -88,20 +86,17 @@ func RegisterTools(s *server.MCPServer) {
 	cobratree.RegisterAll(s, cli.RootCmd(), cobratree.SiblingCLIPath)
 }
 
-// makeAPIHandler creates a generic MCP tool handler for an API endpoint.
-func makeAPIHandler(method, pathTemplate string, positionalParams []string) server.ToolHandlerFunc {
+const tokenHint = "export AUTO_DEV_VEHICLE_TOKEN=<your-key>\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."
+
+func makeAPIHandler(pathTemplate string, positionalParams []string) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		c, err := newMCPClient()
 		if err != nil {
 			return mcplib.NewToolResultError(err.Error()), nil
 		}
 
-		// mcp-go v0.47+ made CallToolParams.Arguments an `any` to support
-		// non-map payloads; GetArguments() returns the map[string]any shape
-		// we rely on here (or an empty map when the payload is something else).
 		args := req.GetArguments()
 
-		// Build path by substituting positional params
 		path := pathTemplate
 		for _, p := range positionalParams {
 			if v, ok := args[p]; ok {
@@ -109,64 +104,27 @@ func makeAPIHandler(method, pathTemplate string, positionalParams []string) serv
 			}
 		}
 
-		// Collect non-positional params as query params
 		params := make(map[string]string)
 		for k, v := range args {
-			isPositional := false
-			for _, p := range positionalParams {
-				if k == p {
-					isPositional = true
-					break
-				}
-			}
-			if !isPositional {
+			if !slices.Contains(positionalParams, k) {
 				params[k] = fmt.Sprintf("%v", v)
 			}
 		}
 
-		var data json.RawMessage
-		switch method {
-		case "GET":
-			data, err = c.Get(path, params)
-		case "POST":
-			body, _ := json.Marshal(args)
-			data, _, err = c.Post(path, body)
-		case "PUT":
-			body, _ := json.Marshal(args)
-			data, _, err = c.Put(path, body)
-		case "PATCH":
-			body, _ := json.Marshal(args)
-			data, _, err = c.Patch(path, body)
-		case "DELETE":
-			data, _, err = c.Delete(path)
-		default:
-			return mcplib.NewToolResultError("unsupported method: " + method), nil
-		}
-
+		data, err := c.Get(path, params)
 		if err != nil {
 			msg := err.Error()
 			switch {
-			case strings.Contains(msg, "HTTP 409"):
-				return mcplib.NewToolResultText("already exists (no-op)"), nil
 			case strings.Contains(msg, "HTTP 400") && cliutil.LooksLikeAuthError(msg):
 				return mcplib.NewToolResultError("authentication error: " + cliutil.SanitizeErrorBody(msg) +
-					"\nhint: the API rejected the request — this usually means auth is missing or invalid." +
-					"\n      Set your API key: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
-					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
+					"\nhint: the API rejected the request — this usually means auth is missing or invalid.\n      Set your API key: " + tokenHint), nil
 			case strings.Contains(msg, "HTTP 401"):
 				return mcplib.NewToolResultError("authentication failed: " + cliutil.SanitizeErrorBody(msg) +
-					"\nhint: check your token." +
-					"\n      Set it with: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
-					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
+					"\nhint: check your token.\n      Set it with: " + tokenHint), nil
 			case strings.Contains(msg, "HTTP 403"):
 				return mcplib.NewToolResultError("permission denied: " + cliutil.SanitizeErrorBody(msg) +
-					"\nhint: your credentials are valid but lack access to this resource." +
-					"\n      Set it with: export AUTO_DEV_VEHICLE_TOKEN=<your-key>" +
-					"\n      Run 'autodev-inventory-pp-cli doctor' to check auth status."), nil
+					"\nhint: your credentials are valid but lack access to this resource.\n      Set it with: " + tokenHint), nil
 			case strings.Contains(msg, "HTTP 404"):
-				if method == "DELETE" {
-					return mcplib.NewToolResultText("already deleted (no-op)"), nil
-				}
 				return mcplib.NewToolResultError("not found: " + msg), nil
 			case strings.Contains(msg, "HTTP 429"):
 				return mcplib.NewToolResultError("rate limited: " + msg), nil
@@ -175,19 +133,16 @@ func makeAPIHandler(method, pathTemplate string, positionalParams []string) serv
 			}
 		}
 
-		// For GET responses, wrap bare arrays with count metadata
-		if method == "GET" {
-			trimmed := strings.TrimSpace(string(data))
-			if len(trimmed) > 0 && trimmed[0] == '[' {
-				var items []json.RawMessage
-				if json.Unmarshal(data, &items) == nil {
-					wrapped := map[string]any{
-						"count": len(items),
-						"items": items,
-					}
-					out, _ := json.Marshal(wrapped)
-					return mcplib.NewToolResultText(string(out)), nil
+		trimmed := strings.TrimSpace(string(data))
+		if len(trimmed) > 0 && trimmed[0] == '[' {
+			var items []json.RawMessage
+			if json.Unmarshal(data, &items) == nil {
+				wrapped := map[string]any{
+					"count": len(items),
+					"items": items,
 				}
+				out, _ := json.Marshal(wrapped)
+				return mcplib.NewToolResultText(string(out)), nil
 			}
 		}
 		return mcplib.NewToolResultText(string(data)), nil
@@ -211,9 +166,6 @@ func dbPath() string {
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "share", "autodev-inventory-pp-cli", "data.db")
 }
-
-// Note: MCP tools use their own dbPath() because they are in a separate package (main, not cli).
-// The CLI's defaultDBPath() in the cli package uses the same canonical path.
 
 func handleSQL(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	args := req.GetArguments()
@@ -385,11 +337,10 @@ func hasTrailingSQLStatement(query string) bool {
 
 func handleContext(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 	ctx := map[string]any{
-		"api":         "autodev-inventory",
-		"description": "Search and analyze Auto.dev vehicle listings with a quota-friendly local SQLite cache.",
-		"archetype":   "generic",
-		"tool_count":  2,
-		// tool_surface tells agents which surface a capability lives on.
+		"api":          "autodev-inventory",
+		"description":  "Search and analyze Auto.dev vehicle listings with a quota-friendly local SQLite cache.",
+		"archetype":    "generic",
+		"tool_count":   2,
 		"tool_surface": "MCP exposes typed endpoint tools plus a runtime mirror of user-facing CLI commands. Endpoint tools keep typed schemas; command-mirror tools shell out to the companion autodev-inventory-pp-cli binary.",
 		"auth": map[string]any{
 			"type":     "bearer_token",
@@ -417,11 +368,4 @@ func handleContext(_ context.Context, _ mcplib.CallToolRequest) (*mcplib.CallToo
 	}
 	data, _ := json.MarshalIndent(ctx, "", "  ")
 	return mcplib.NewToolResultText(string(data)), nil
-}
-
-// RegisterNovelFeatureTools is kept as a compatibility no-op for older MCP
-// mains. New generated mains call RegisterTools only; RegisterTools now
-// includes the runtime Cobra-tree mirror.
-func RegisterNovelFeatureTools(s *server.MCPServer) {
-	_ = s
 }

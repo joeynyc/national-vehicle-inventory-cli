@@ -22,7 +22,7 @@ jobs:
         run: |
           go vet ./...
           go test -race ./...
-          make verify
+          make build-all dry-run watch-proof auth-proof
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"

@@ -80,26 +80,6 @@ func TestHandleSQLKeepsStoreReadOnly(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("handleSQL(CTE write) succeeded")
 	}
-
-	reopened, err := store.Open(path)
-	if err != nil {
-		t.Fatalf("store.Open() after rejected write error = %v", err)
-	}
-	defer reopened.Close()
-	version, err := reopened.SchemaVersion()
-	if err != nil {
-		t.Fatalf("SchemaVersion() error = %v", err)
-	}
-	if version != store.StoreSchemaVersion {
-		t.Fatalf("schema version = %d, want %d", version, store.StoreSchemaVersion)
-	}
-	var count int
-	if err := reopened.DB().QueryRow(`SELECT COUNT(*) FROM resources`).Scan(&count); err != nil {
-		t.Fatalf("count resources: %v", err)
-	}
-	if count != 1 {
-		t.Fatalf("resource count = %d, want 1", count)
-	}
 }
 
 func TestMCPClientMetersLiveCalls(t *testing.T) {

@@ -6,7 +6,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -74,7 +73,7 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 			if cmd.Flags().Changed("include-unpriced") {
 				params["includeUnpriced"] = fmt.Sprintf("%v", flagIncludeUnpriced)
 			}
-			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, params, nil, flagAll, "page", "", "")
+			data, prov, err := resolvePaginatedRead(cmd.Context(), c, flags, "listings", path, params, nil, flagAll, "page")
 			if err != nil {
 				return classifyAPIError(err)
 			}
@@ -104,19 +103,6 @@ func newListingsSearchVehicleCmd(flags *rootFlags) *cobra.Command {
 					return wrapErr
 				}
 				return printOutput(cmd.OutOrStdout(), wrapped, true)
-			}
-			// For all other output modes (table, csv, plain, quiet), use the standard pipeline
-			if wantsHumanTable(cmd.OutOrStdout(), flags) {
-				var items []map[string]any
-				if json.Unmarshal(data, &items) == nil && len(items) > 0 {
-					if err := printAutoTable(cmd.OutOrStdout(), items); err != nil {
-						return err
-					}
-					if len(items) >= 25 {
-						fmt.Fprintf(os.Stderr, "\nShowing %d results. To narrow: add --limit, --json --select, or filter flags.\n", len(items))
-					}
-					return nil
-				}
 			}
 			return printOutputWithFlags(cmd.OutOrStdout(), data, flags)
 		},

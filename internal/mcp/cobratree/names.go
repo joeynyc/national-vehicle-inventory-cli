@@ -9,17 +9,8 @@ import (
 )
 
 func toolNameForPath(parts []string) string {
-	var out []rune
-	for _, part := range parts {
-		for _, r := range part {
-			switch {
-			case unicode.IsLetter(r) || unicode.IsDigit(r):
-				out = append(out, unicode.ToLower(r))
-			default:
-				out = append(out, '_')
-			}
-		}
-		out = append(out, '_')
-	}
-	return strings.Trim(strings.Join(strings.FieldsFunc(string(out), func(r rune) bool { return r == '_' }), "_"), "_")
+	words := strings.FieldsFunc(strings.Join(parts, " "), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	return strings.ToLower(strings.Join(words, "_"))
 }

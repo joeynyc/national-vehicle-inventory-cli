@@ -83,16 +83,11 @@ func newAuthSetTokenCmd(flags *rootFlags) *cobra.Command {
 			// Never persist an env-supplied token into the file as a side effect.
 			cfg.AutoDevVehicleToken = ""
 
-			// Clear any legacy auth_header so AuthHeader() falls through to
-			// "Bearer " + AccessToken with the new token. Without this, a
-			// pre-existing auth_header value (common after regenerate) shadows
-			// the newly-saved access_token and set-token silently has no effect.
-			// Silent clear (no log line): a masked-tail variant could leak
-			// token bytes through scripted dogfood that captures stderr.
+			// auth_header outranks access_token and would shadow the new token.
+			// Clear it silently: printing any part of it could leak a credential.
 			cfg.AuthHeaderVal = ""
 
-			// Save the token directly via the config's save mechanism
-			if err := cfg.SaveTokens("", "", token, "", cfg.TokenExpiry); err != nil {
+			if err := cfg.SaveToken(token); err != nil {
 				return configErr(fmt.Errorf("saving token: %w", err))
 			}
 
@@ -130,7 +125,6 @@ func newAuthLogoutCmd(flags *rootFlags) *cobra.Command {
 				return configErr(fmt.Errorf("clearing tokens: %w", err))
 			}
 
-			// Warn if env vars still set
 			if os.Getenv("AUTO_DEV_VEHICLE_TOKEN") != "" {
 				fmt.Fprintf(cmd.OutOrStdout(), "Config cleared. Note: AUTO_DEV_VEHICLE_TOKEN env var is still set.\n")
 				return nil

@@ -16,9 +16,7 @@ Any change beyond what the generator produced must be recorded in `.printing-pre
 (an index of customizations and why — not a copy of the diff). See `AGENTS.md` for the patch
 manifest schema and `deferred_to_upstream` convention.
 
-This repo was previously generated against the paid MarketCheck API and migrated to Auto.dev
-(see git history for the old MarketCheck seed and Python/Typer prototype). The live spec is
-`docs/autodev-openapi.yaml`.
+The live spec is `spec.yaml`.
 
 ## Commands
 
@@ -34,21 +32,10 @@ make verify      # test + build-all + dry-run + watch-proof + auth-proof (the fu
 Run a single test: `go test ./internal/cli -run TestName`.
 
 `make verify` is the proof gate: it runs tests, builds both binaries, and exercises the Auto.dev
-dry-run search path, the `watch` add/list/run path, and `auth set-token`/`doctor` — each against a
-temp `$HOME`. Run it before considering a change done.
+dry-run search path, plus the `watch` add/list/run and `auth set-token`/`auth status` paths, each
+against a temp `$HOME`. Run it before considering a change done.
 
-## Runtime discovery (prefer over a copied command list)
-
-The CLI describes its own current truth; query it rather than assuming:
-
-```bash
-bin/autodev-inventory-pp-cli doctor --json          # auth + connectivity status
-bin/autodev-inventory-pp-cli agent-context --pretty # API taxonomy, query tips, capabilities
-bin/autodev-inventory-pp-cli which "<capability>"   # natural-language -> command resolver
-bin/autodev-inventory-pp-cli <command> --help
-```
-
-Add `--agent` to any command for the agent profile: JSON + compact + no-input + no-color + yes.
+For runtime discovery (`doctor`, `agent-context`, `which`, `--help`, `--agent`), see @AGENTS.md.
 The headline search command is `listings search-vehicle` (alias `list`); `listings get-by-vin`
 does a live single-VIN lookup.
 
@@ -72,7 +59,7 @@ Two `main`s in `cmd/`, both thin: the CLI calls `cli.Execute()`; the MCP server 
   patch — they're registered in `root.go` and have no DO-NOT-EDIT header). `helpers.go` defines the
   structured exit-code error wrappers.
 - **`internal/client/`** — HTTP client: auth injection, on-disk HTTP response cache, adaptive
-  rate limiting, redirect re-auth. `--dry-run` short-circuits before the request is sent.
+  rate limiting. `--dry-run` short-circuits before the request is sent.
 - **`internal/store/`** — local SQLite via `modernc.org/sqlite` (pure Go, no CGO). FTS5 full-text
   indexes; `StoreSchemaVersion` is stamped into `PRAGMA user_version` and checked on open. Listings
   are keyed by VIN (`resourceIDFieldOverrides{"listings":"vin"}`) and land in a typed `listings`
@@ -81,20 +68,15 @@ Two `main`s in `cmd/`, both thin: the CLI calls `cli.Execute()`; the MCP server 
   via a mutex; reads run concurrently against WAL.
 - **`internal/config/`** — TOML config; `AUTO_DEV_VEHICLE_TOKEN` overrides the stored token;
   `AuthSource` labels credential origin so `doctor` can report it.
-- **`internal/mcp/`** — `RegisterTools` registers the typed `searchVehicleListings` tool plus
+- **`internal/mcp/`** — `RegisterTools` registers the typed `listings_search-vehicle` and `listings_get-by-vin` tools plus
   framework tools (`sql` for read-only queries on synced data, `context`). `cobratree.RegisterAll`
-  then mirrors every remaining user-facing Cobra command as an MCP tool, so adding a CLI command
+  then mirrors every remaining user-facing Cobra command (except `frameworkCommands` in `classify.go`) as an MCP tool, so adding a CLI command
   surfaces it as an MCP tool automatically — no separate wiring.
-- **`internal/cliutil/`** — shared primitives (rate limiting, fan-out, parsing, env probing).
+- **`internal/cliutil/`** — shared primitives (rate limiting, error-text checks).
 
 ### Quota-protective read model
 
-The free Auto.dev tier is low-volume, so the local SQLite cache is the quota lever:
-- `--data-source auto` (default) → live with local fallback when the API is unreachable.
-- `--data-source local` → cached data only; never calls the API.
-- `--data-source live` → always calls the API.
-- `--no-cache` → bypass the on-disk HTTP response cache for this call.
-- `sync --max-pages N` bounds how many pages a sync pulls (each page ≤100 listings).
+The free Auto.dev tier is low-volume, so the local SQLite cache is the quota lever (flags: README, Quota-friendly reads):
 - Every live request is metered into the `api_usage` table via `client.OnRequest` (patch
  `quota-ledger`, `internal/cli/quota.go`); `doctor` reports `quota.calls/limit/remaining` against
  `monthly_call_limit` (default 1000) and live commands warn once at 80%.
@@ -103,9 +85,6 @@ Listings render through `internal/cli/listing_view.go` (patch `listing-view`): `
 flattens to `vin/year/make/model/trim/price/miles/.../dealer/state/vdp`, and the human table is one
 car per line. `vin` reads the cache first and does one write-through live lookup on a miss unless
 `--data-source local`.
-
-Note: the 3.4.3 generation does **not** emit `--offline`/`--refresh`/`--max-live-calls`
-(those existed in the older MarketCheck build). Use `--data-source`/`--no-cache`.
 
 ### Auto.dev response shape (what the domain commands depend on)
 
@@ -125,4 +104,4 @@ use the existing `usageErr`/`notFoundErr`/`authErr`/`apiErr`/`configErr`/`rateLi
 
 - `AGENTS.md` — local operating contract + `.printing-press-patches.json` schema.
 - `SKILL.md`, `README.md` — install, auth, and command guidance.
-- `docs/autodev-openapi.yaml` (live spec), `docs/MVP.md` (product plan).
+- `spec.yaml` (live spec).

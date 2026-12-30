@@ -112,7 +112,7 @@ Run `autodev-inventory-pp-cli <command> --help` for the full flag list of any co
 autodev-inventory-pp-cli sync
 autodev-inventory-pp-cli vin 1GNS6TKL1TR119960 --json       # cached listing by VIN
 autodev-inventory-pp-cli dealers --make Chevrolet --json     # unique dealers
-autodev-inventory-pp-cli history 1GNS6TKL1TR119960 --json    # price/availability over time
+autodev-inventory-pp-cli history 1GNS6TKL1TR119960 --json    # price/mileage changes over time
 
 # Save a search and re-run it later
 autodev-inventory-pp-cli watch add --zip 07030 --distance 100 --make Chevrolet --model Tahoe --json
@@ -154,14 +154,14 @@ autodev-inventory-pp-cli listings search-vehicle --zip 07030 --vehicle-make Chev
 - **Read-only** — it does not create, update, delete, or mutate remote data.
 - **Discoverable** — `agent-context` and `which "<capability>"` describe the CLI at runtime.
 
-Exit codes: `0` success · `2` usage · `3` not found · `4` auth · `5` API · `7` rate limited · `10` config.
+Exit codes: `0` success · `1` other error · `2` usage · `3` not found · `4` auth · `5` API · `7` rate limited · `10` config.
 
 ### MCP server
 
 The repo also builds an MCP server (`autodev-inventory-pp-mcp`) that exposes the supported CLI commands as tools.
 
 ```bash
-make build-mcp        # -> bin/autodev-inventory-pp-mcp
+make build-all        # the MCP server calls the CLI, so build both into bin/
 
 # Claude Code:
 claude mcp add autodev-inventory "$(pwd)/bin/autodev-inventory-pp-mcp" -e AUTO_DEV_VEHICLE_TOKEN=your-key-here
@@ -187,7 +187,7 @@ Searches of the local cache apply the same filters, sort, and paging as the API.
 be checked offline, so a search with `--zip` fails there instead of returning cars from anywhere.
 
 `sync --max-pages N` bounds how many pages a sync pulls (default `5`; `0` = unlimited). Each page
-requests up to `--limit` results; the API may return fewer on lower tiers, and sync keeps paging by
+requests up to 100 results; the API may return fewer on lower tiers, and sync keeps paging by
 the reported total until exhausted or the cap is hit. `search-vehicle --all` pages through every
 match for a query (capped at 25 pages) — prefer a narrow query.
 
@@ -240,9 +240,9 @@ the time of the call and can be stale or wrong; they are research signals, not o
 a substitute for the dealer's own inventory system. Before redistributing data from this tool to
 customers or third parties, confirm your Auto.dev plan and terms permit it.
 
-The local cache (`~/.local/share/autodev-inventory-pp-cli/`) and HTTP response cache
-(`~/.cache/autodev-inventory-pp-cli/`) store listing data on disk, owner-only. Delete those
-directories to clear it.
+The local cache (`~/.local/share/autodev-inventory-pp-cli/data.db`) and HTTP response cache
+(`~/.cache/autodev-inventory-pp-cli/`) store listing data on disk, owner-only. Delete both to clear
+it; `data.db` also holds the quota ledger.
 
 ## License
 

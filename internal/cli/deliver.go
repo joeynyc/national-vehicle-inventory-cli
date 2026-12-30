@@ -54,13 +54,9 @@ func ParseDeliverSink(spec string) (DeliverSink, error) {
 	return DeliverSink{Scheme: scheme, Target: target}, nil
 }
 
-// Deliver routes a captured output buffer to the configured sink. stdout
-// is a no-op because the buffer has already been streamed to stdout via
-// the MultiWriter set up in root.go.
+// Deliver routes a captured output buffer to a file or webhook sink.
 func Deliver(sink DeliverSink, body []byte, compact bool) error {
 	switch sink.Scheme {
-	case "", "stdout":
-		return nil
 	case "file":
 		return deliverFile(sink.Target, body)
 	case "webhook":
@@ -74,10 +70,8 @@ func deliverFile(path string, body []byte) error {
 	// Atomic write: tmp + rename. Protects agents from seeing a partial
 	// file if the process is interrupted mid-write.
 	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("creating deliver dir: %w", err)
-		}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("creating deliver dir: %w", err)
 	}
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, body, 0o600); err != nil {
@@ -94,21 +88,24 @@ func deliverWebhook(url string, body []byte, compact bool) error {
 	if compact {
 		contentType = "application/x-ndjson"
 	}
+	return postBody("webhook", url, body, contentType, "autodev-inventory-pp-cli/deliver", 30*time.Second)
+}
+
+func postBody(what, url string, body []byte, contentType, userAgent string, timeout time.Duration) error {
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("building webhook request: %w", err)
+		return fmt.Errorf("building %s request: %w", what, err)
 	}
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", "autodev-inventory-pp-cli/deliver")
-
-	client := &http.Client{Timeout: 30 * time.Second}
+	req.Header.Set("User-Agent", userAgent)
+	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("posting to webhook: %w", err)
+		return fmt.Errorf("posting to %s: %w", what, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("webhook returned %s", resp.Status)
+		return fmt.Errorf("%s returned %s", what, resp.Status)
 	}
 	return nil
 }

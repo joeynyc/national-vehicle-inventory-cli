@@ -76,22 +76,6 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	return out.String(), err
 }
 
-func seedListings(t *testing.T, listings ...string) {
-	t.Helper()
-	db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	items := make([]json.RawMessage, len(listings))
-	for i, l := range listings {
-		items[i] = json.RawMessage(l)
-	}
-	if n, _, err := db.UpsertBatch(listingsResourceType, items); err != nil || n != len(items) {
-		t.Fatalf("seeded %d listings, err %v", n, err)
-	}
-}
-
 func TestSecondSyncAsksOnlyForUpdatedListings(t *testing.T) {
 	api := &fakeAPI{pages: map[string][]string{"1": {"VIN1", "VIN2"}}}
 	startFakeAPI(t, api)
@@ -116,7 +100,7 @@ func TestSecondSyncAsksOnlyForUpdatedListings(t *testing.T) {
 	}
 
 	// The cached cars are still counted and still there.
-	db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
+	db, err := store.Open(defaultDBPath())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +132,7 @@ func TestFailedFullSyncKeepsLastSyncTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := func() time.Time {
-		db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
+		db, err := store.Open(defaultDBPath())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -183,10 +167,10 @@ func TestSyncStillRejectsResponsesThatAreNotLists(t *testing.T) {
 func TestOfflineSearchAppliesFilters(t *testing.T) {
 	startFakeAPI(t, &fakeAPI{})
 	t.Setenv("AUTODEV_INVENTORY_BASE_URL", "http://127.0.0.1:1") // nothing listens here
-	seedListings(t,
-		`{"vin":"H1","updatedAt":"2026-01-01","vehicle":{"make":"Honda","model":"Civic","year":2022},"retailListing":{"price":21000,"miles":100,"used":true,"state":"NJ"}}`,
-		`{"vin":"H2","updatedAt":"2026-01-03","vehicle":{"make":"Honda","model":"Accord","year":2024},"retailListing":{"price":32000,"miles":5,"used":false,"state":"NY"}}`,
-		`{"vin":"T1","updatedAt":"2026-01-02","vehicle":{"make":"Toyota","model":"Camry","year":2023},"retailListing":{"price":27000,"miles":50,"used":true,"state":"NJ"}}`,
+	seedListings(t, defaultDBPath(),
+		json.RawMessage(`{"vin":"H1","updatedAt":"2026-01-01","vehicle":{"make":"Honda","model":"Civic","year":2022},"retailListing":{"price":21000,"miles":100,"used":true,"state":"NJ"}}`),
+		json.RawMessage(`{"vin":"H2","updatedAt":"2026-01-03","vehicle":{"make":"Honda","model":"Accord","year":2024},"retailListing":{"price":32000,"miles":5,"used":false,"state":"NY"}}`),
+		json.RawMessage(`{"vin":"T1","updatedAt":"2026-01-02","vehicle":{"make":"Toyota","model":"Camry","year":2023},"retailListing":{"price":27000,"miles":50,"used":true,"state":"NJ"}}`),
 	)
 	tests := []struct {
 		args []string
@@ -274,7 +258,7 @@ func TestPrintCSVFlattensNestedFields(t *testing.T) {
 
 func TestDeliverCapturesEveryCommand(t *testing.T) {
 	startFakeAPI(t, &fakeAPI{})
-	seedListings(t, `{"vin":"VIN1","vehicle":{"make":"Ford"}}`)
+	seedListings(t, defaultDBPath(), json.RawMessage(`{"vin":"VIN1","vehicle":{"make":"Ford"}}`))
 	for _, args := range [][]string{
 		{"analytics"}, {"analytics", "--type", "listings"}, {"analytics", "--type", "listings", "--group-by", "vehicle.make", "--json"},
 		{"version"}, {"agent-context"},

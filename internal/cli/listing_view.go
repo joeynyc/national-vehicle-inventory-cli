@@ -4,10 +4,8 @@
 // See .printing-press-patches.json (patch id: listing-view).
 //
 // Auto.dev listings nest the fields a buyer needs under vehicle.* and
-// retailListing.*. The generated compact allowlist and auto-table only see
-// top-level keys, so --agent output collapsed to {vin, createdAt} and the
-// human table fell back to cards. This file gives listings a purpose-built
-// compact shape and a one-line-per-car table.
+// retailListing.*; the generated compact allowlist and auto-table only see
+// top-level keys.
 
 package cli
 
@@ -24,11 +22,8 @@ func isListingItem(item map[string]any) bool {
 	return hasVehicle || hasRetail
 }
 
-// allListings reports whether every item in a non-empty slice is a listing.
+// allListings reports whether every item is a listing.
 func allListings(items []map[string]any) bool {
-	if len(items) == 0 {
-		return false
-	}
 	for _, item := range items {
 		if !isListingItem(item) {
 			return false
@@ -37,18 +32,12 @@ func allListings(items []map[string]any) bool {
 	return true
 }
 
-// compactListingFields is the flat field order for --compact / --agent output.
-var compactListingFields = []string{
-	"vin", "year", "make", "model", "trim", "price", "miles", "used", "cpo",
-	"dealer", "city", "state", "zip", "vdp", "updatedAt",
-}
-
 // compactListing flattens one listing to the fields an agent or buyer acts on.
 // Missing or empty values are omitted so the payload stays small.
 func compactListing(item map[string]any) map[string]any {
 	vehicle, _ := item["vehicle"].(map[string]any)
 	retail, _ := item["retailListing"].(map[string]any)
-	source := map[string]any{
+	out := map[string]any{
 		"vin":       item["vin"],
 		"year":      vehicle["year"],
 		"make":      vehicle["make"],
@@ -65,13 +54,10 @@ func compactListing(item map[string]any) map[string]any {
 		"vdp":       retail["vdp"],
 		"updatedAt": item["updatedAt"],
 	}
-	out := make(map[string]any, len(compactListingFields))
-	for _, key := range compactListingFields {
-		v := source[key]
+	for key, v := range out {
 		if v == nil || v == "" {
-			continue
+			delete(out, key)
 		}
-		out[key] = v
 	}
 	return out
 }
@@ -87,18 +73,11 @@ func printListingTable(w io.Writer, items []map[string]any) error {
 	fmt.Fprintln(tw, strings.Join(headers, "\t"))
 	for _, item := range items {
 		c := compactListing(item)
-		vehicle := strings.TrimSpace(strings.Join(nonEmpty(str(c["make"]), str(c["model"]), str(c["trim"])), " "))
-		dealer := str(c["dealer"])
-		if st := str(c["state"]); st != "" {
-			if dealer != "" {
-				dealer += " · " + st
-			} else {
-				dealer = st
-			}
-		}
+		vehicle := strings.TrimSpace(strings.Join(nonEmpty(formatCellValue(c["make"]), formatCellValue(c["model"]), formatCellValue(c["trim"])), " "))
+		dealer := strings.Join(nonEmpty(formatCellValue(c["dealer"]), formatCellValue(c["state"])), " · ")
 		row := []string{
-			str(c["vin"]),
-			str(c["year"]),
+			formatCellValue(c["vin"]),
+			formatCellValue(c["year"]),
 			truncate(vehicle, 40),
 			formatMoney(c["price"]),
 			formatCount(c["miles"], " mi"),
@@ -107,13 +86,6 @@ func printListingTable(w io.Writer, items []map[string]any) error {
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	return tw.Flush()
-}
-
-func str(v any) string {
-	if v == nil {
-		return ""
-	}
-	return formatCellValue(v)
 }
 
 func nonEmpty(parts ...string) []string {
@@ -128,32 +100,20 @@ func nonEmpty(parts ...string) []string {
 
 // formatMoney renders a numeric price as $89,486; non-numeric values pass through.
 func formatMoney(v any) string {
-	n, ok := asFloat(v)
+	n, ok := v.(float64)
 	if !ok {
-		return str(v)
+		return formatCellValue(v)
 	}
 	return "$" + groupThousands(int64(n))
 }
 
 // formatCount renders a numeric count with thousands separators and a suffix.
 func formatCount(v any, suffix string) string {
-	n, ok := asFloat(v)
+	n, ok := v.(float64)
 	if !ok {
-		return str(v)
+		return formatCellValue(v)
 	}
 	return groupThousands(int64(n)) + suffix
-}
-
-func asFloat(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	}
-	return 0, false
 }
 
 func groupThousands(n int64) string {

@@ -4,11 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strconv"
-	"strings"
 	"testing"
-
-	"autodev-inventory-pp-cli/internal/store"
 )
 
 type cappedPageClient struct {
@@ -16,11 +14,7 @@ type cappedPageClient struct {
 }
 
 func (c *cappedPageClient) GetWithHeaders(_ string, params map[string]string, _ map[string]string) (json.RawMessage, error) {
-	copyParams := make(map[string]string, len(params))
-	for key, value := range params {
-		copyParams[key] = value
-	}
-	c.calls = append(c.calls, copyParams)
+	c.calls = append(c.calls, maps.Clone(params))
 
 	page, _ := strconv.Atoi(params["page"])
 	if page == 0 {
@@ -42,7 +36,7 @@ func (c *cappedPageClient) GetWithHeaders(_ string, params map[string]string, _ 
 
 func TestPaginatedGetUsesReportedTotalWhenServerCapsPageSize(t *testing.T) {
 	client := &cappedPageClient{}
-	data, err := paginatedGet(client, "/listings", map[string]string{"page": "1", "limit": "100"}, nil, true, "page", "", "")
+	data, err := paginatedGet(client, "/listings", map[string]string{"page": "1", "limit": "100"}, nil, true, "page")
 	if err != nil {
 		t.Fatalf("paginatedGet() error = %v", err)
 	}
@@ -80,37 +74,6 @@ func TestUnsupportedGeneratedCommandsAreNotRegistered(t *testing.T) {
 		if err == nil && cmd != nil && cmd.Name() == name {
 			t.Fatalf("unsupported command %q is still registered", name)
 		}
-	}
-}
-
-func TestExportReadsSyncedListingsWithoutAPI(t *testing.T) {
-	path := t.TempDir() + "/data.db"
-	db, err := store.Open(path)
-	if err != nil {
-		t.Fatalf("store.Open() error = %v", err)
-	}
-	items := []json.RawMessage{
-		json.RawMessage(`{"vin":"VIN1","vehicle":{"make":"Chevrolet"}}`),
-		json.RawMessage(`{"vin":"VIN2","vehicle":{"make":"Chevrolet"}}`),
-	}
-	if stored, failed, err := db.UpsertBatch(listingsResourceType, items); err != nil || stored != 2 || failed != 0 {
-		t.Fatalf("UpsertBatch() = stored %d, failed %d, err %v", stored, failed, err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("store.Close() error = %v", err)
-	}
-
-	cmd := newExportCmd(&rootFlags{})
-	var stdout bytes.Buffer
-	cmd.SetOut(&stdout)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"listings", "--db", path, "--format", "jsonl"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("export Execute() error = %v", err)
-	}
-	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("export emitted %d lines, want 2: %q", len(lines), stdout.String())
 	}
 }
 

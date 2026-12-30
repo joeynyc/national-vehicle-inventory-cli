@@ -5,12 +5,11 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"autodev-inventory-pp-cli/internal/client"
@@ -21,24 +20,22 @@ import (
 var version = "1.0.0"
 
 type rootFlags struct {
-	asJSON        bool
-	compact       bool
-	csv           bool
-	plain         bool
-	quiet         bool
-	dryRun        bool
-	noCache       bool
-	noInput       bool
-	yes           bool
-	agent         bool
-	selectFields  string
-	configPath    string
-	profileName   string
-	deliverSpec   string
-	timeout       time.Duration
-	rateLimit     float64
-	dataSource    string
-	freshnessMeta any
+	asJSON       bool
+	compact      bool
+	csv          bool
+	plain        bool
+	quiet        bool
+	dryRun       bool
+	noCache      bool
+	yes          bool
+	agent        bool
+	selectFields string
+	configPath   string
+	profileName  string
+	deliverSpec  string
+	timeout      time.Duration
+	rateLimit    float64
+	dataSource   string
 
 	// deliverBuf captures command output when --deliver is set to a
 	// non-stdout sink. Flushed to the sink after Execute returns.
@@ -81,8 +78,8 @@ func Execute() error {
 func newRootCmd(flags *rootFlags) *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:   "autodev-inventory-pp-cli",
-		Short: "Manage autodev-inventory resources via the autodev-inventory API",
-		Long: `Manage autodev-inventory resources via the autodev-inventory API.
+		Short: "Search and analyze Auto.dev vehicle listings with a local SQLite cache",
+		Long: `Search and analyze Auto.dev vehicle listings with a local SQLite cache.
 
 Add --agent to any command for JSON output + non-interactive mode.
 Run 'autodev-inventory-pp-cli doctor' to verify auth and connectivity.`,
@@ -92,16 +89,16 @@ Run 'autodev-inventory-pp-cli doctor' to verify auth and connectivity.`,
 	rootCmd.SetVersionTemplate("autodev-inventory-pp-cli {{ .Version }}\n")
 
 	rootCmd.PersistentFlags().BoolVar(&flags.asJSON, "json", false, "Output as JSON")
-	rootCmd.PersistentFlags().BoolVar(&flags.compact, "compact", false, "Return only key fields (id, name, status, timestamps) for minimal token usage")
+	rootCmd.PersistentFlags().BoolVar(&flags.compact, "compact", false, "Return only key fields (for listings: vin, year, make, model, price, miles, dealer) for minimal token usage")
 	rootCmd.PersistentFlags().BoolVar(&flags.csv, "csv", false, "Output as CSV (table and array responses)")
 	rootCmd.PersistentFlags().BoolVar(&flags.plain, "plain", false, "Output as plain tab-separated text")
-	rootCmd.PersistentFlags().BoolVar(&flags.quiet, "quiet", false, "Bare output, one value per line")
+	rootCmd.PersistentFlags().BoolVar(&flags.quiet, "quiet", false, "Suppress table and CSV output; the exit code reports the result")
 	rootCmd.PersistentFlags().StringVar(&flags.configPath, "config", "", "Config file path")
 	rootCmd.PersistentFlags().DurationVar(&flags.timeout, "timeout", 30*time.Second, "Request timeout")
 	rootCmd.PersistentFlags().BoolVar(&flags.dryRun, "dry-run", false, "Show request without sending")
 	rootCmd.PersistentFlags().BoolVar(&flags.noCache, "no-cache", false, "Bypass response cache")
-	rootCmd.PersistentFlags().BoolVar(&flags.noInput, "no-input", false, "Disable all interactive prompts (for CI/agents)")
-	rootCmd.PersistentFlags().StringVar(&flags.selectFields, "select", "", "Comma-separated fields to include in output (e.g. --select id,name,status)")
+	rootCmd.PersistentFlags().Bool("no-input", false, "Disable all interactive prompts (for CI/agents)")
+	rootCmd.PersistentFlags().StringVar(&flags.selectFields, "select", "", "Comma-separated fields to include in output (e.g. --select vin,vehicle.make,retailListing.price)")
 	rootCmd.PersistentFlags().BoolVar(&flags.yes, "yes", false, "Skip confirmation prompts (for agents and scripts)")
 	rootCmd.PersistentFlags().BoolVar(&noColor, "no-color", false, "Disable colored output")
 	rootCmd.PersistentFlags().BoolVar(&humanFriendly, "human-friendly", false, "Enable colored output and rich formatting")
@@ -146,9 +143,6 @@ Run 'autodev-inventory-pp-cli doctor' to verify auth and connectivity.`,
 			if !cmd.Flags().Changed("compact") {
 				flags.compact = true
 			}
-			if !cmd.Flags().Changed("no-input") {
-				flags.noInput = true
-			}
 			if !cmd.Flags().Changed("yes") {
 				flags.yes = true
 			}
@@ -186,7 +180,7 @@ Run 'autodev-inventory-pp-cli doctor' to verify auth and connectivity.`,
 
 func ExitCode(err error) int {
 	var codeErr *cliError
-	if As(err, &codeErr) {
+	if errors.As(err, &codeErr) {
 		return codeErr.code
 	}
 	return 1
@@ -208,37 +202,14 @@ func (f *rootFlags) newClient() (*client.Client, error) {
 // counted. Exported so the MCP server's typed tools meter the same way as the
 // CLI. PATCH (quota-ledger).
 func MeterAPICalls(c *client.Client, cfg *config.Config) {
-	c.OnRequest = recordAPICall(cfg.EffectiveMonthlyCallLimit(), quotaStderr)
-}
-
-func (f *rootFlags) printJSON(w *cobra.Command, v any) error {
-	enc := json.NewEncoder(w.OutOrStdout())
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	c.OnRequest = recordAPICall(cfg.EffectiveMonthlyCallLimit(), os.Stderr)
 }
 
 func (f *rootFlags) printTable(w *cobra.Command, headers []string, rows [][]string) error {
-	if f.asJSON {
-		return fmt.Errorf("use printJSON for JSON output")
-	}
-	tw := tabwriter.NewWriter(w.OutOrStdout(), 2, 4, 2, ' ', 0)
-	header := ""
-	for i, h := range headers {
-		if i > 0 {
-			header += "\t"
-		}
-		header += h
-	}
-	fmt.Fprintln(tw, header)
+	tw := newTabWriter(w.OutOrStdout())
+	fmt.Fprintln(tw, strings.Join(headers, "\t"))
 	for _, row := range rows {
-		line := ""
-		for i, cell := range row {
-			if i > 0 {
-				line += "\t"
-			}
-			line += cell
-		}
-		fmt.Fprintln(tw, line)
+		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	return tw.Flush()
 }

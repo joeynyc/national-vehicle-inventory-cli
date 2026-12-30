@@ -5,7 +5,6 @@ package cli
 
 import (
 	"encoding/json"
-	"sort"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -13,21 +12,18 @@ import (
 
 // agentContextSchemaVersion is bumped on any breaking change to the JSON
 // shape emitted by `agent-context`. Agents should check this before
-// parsing. Shape at v2 adds optional browser-sniff discovery context.
+// parsing.
 const agentContextSchemaVersion = "2"
 
 // agentContext is the structured description of this CLI consumed by AI
-// agents. Inspired by Cloudflare's /cdn-cgi/explorer/api runtime endpoint
-// (2026-04-13 Wrangler post): agents can introspect the live CLI without
-// parsing --help or reading source.
+// agents, so they can introspect the live CLI without parsing --help.
 type agentContext struct {
-	SchemaVersion              string                 `json:"schema_version"`
-	CLI                        agentContextCLI        `json:"cli"`
-	Auth                       agentContextAuth       `json:"auth"`
-	Discovery                  *agentContextDiscovery `json:"discovery,omitempty"`
-	Commands                   []agentContextCommand  `json:"commands"`
-	AvailableProfiles          []string               `json:"available_profiles"`
-	FeedbackEndpointConfigured bool                   `json:"feedback_endpoint_configured"`
+	SchemaVersion              string                `json:"schema_version"`
+	CLI                        agentContextCLI       `json:"cli"`
+	Auth                       agentContextAuth      `json:"auth"`
+	Commands                   []agentContextCommand `json:"commands"`
+	AvailableProfiles          []string              `json:"available_profiles"`
+	FeedbackEndpointConfigured bool                  `json:"feedback_endpoint_configured"`
 }
 
 type agentContextCLI struct {
@@ -39,20 +35,6 @@ type agentContextCLI struct {
 type agentContextAuth struct {
 	Mode    string   `json:"mode"`
 	EnvVars []string `json:"env_vars"`
-}
-
-type agentContextDiscovery struct {
-	Source            string   `json:"source"`
-	TargetURL         string   `json:"target_url,omitempty"`
-	EntryCount        int      `json:"entry_count,omitempty"`
-	APIEntryCount     int      `json:"api_entry_count,omitempty"`
-	Reachability      string   `json:"reachability,omitempty"`
-	Protocols         []string `json:"protocols,omitempty"`
-	AuthCandidates    []string `json:"auth_candidates,omitempty"`
-	Protections       []string `json:"protections,omitempty"`
-	GenerationHints   []string `json:"generation_hints,omitempty"`
-	Warnings          []string `json:"warnings,omitempty"`
-	CandidateCommands []string `json:"candidate_commands,omitempty"`
 }
 
 type agentContextCommand struct {
@@ -97,9 +79,6 @@ func buildAgentContext(rootCmd *cobra.Command) agentContext {
 		"AUTO_DEV_VEHICLE_TOKEN",
 	}
 	authMode := "bearer_token"
-	if authMode == "" {
-		authMode = "none"
-	}
 	profiles := ListProfileNames()
 	if profiles == nil {
 		profiles = []string{}
@@ -115,15 +94,10 @@ func buildAgentContext(rootCmd *cobra.Command) agentContext {
 			Mode:    authMode,
 			EnvVars: envVars,
 		},
-		Discovery:                  buildAgentDiscoveryContext(),
 		Commands:                   collectAgentCommands(rootCmd),
 		AvailableProfiles:          profiles,
-		FeedbackEndpointConfigured: FeedbackEndpointConfigured(),
+		FeedbackEndpointConfigured: feedbackEndpoint() != "",
 	}
-}
-
-func buildAgentDiscoveryContext() *agentContextDiscovery {
-	return nil
 }
 
 // collectAgentCommands walks the cobra tree from the given command and
@@ -133,7 +107,6 @@ func buildAgentDiscoveryContext() *agentContextDiscovery {
 // Output is sorted by command name for stable diffs across regenerations.
 func collectAgentCommands(c *cobra.Command) []agentContextCommand {
 	children := c.Commands()
-	sort.Slice(children, func(i, j int) bool { return children[i].Name() < children[j].Name() })
 
 	out := make([]agentContextCommand, 0, len(children))
 	for _, sub := range children {
@@ -152,9 +125,6 @@ func collectAgentCommands(c *cobra.Command) []agentContextCommand {
 				Usage:   f.Usage,
 				Default: f.DefValue,
 			})
-		})
-		sort.Slice(entry.Flags, func(i, j int) bool {
-			return entry.Flags[i].Name < entry.Flags[j].Name
 		})
 		if len(sub.Commands()) > 0 {
 			entry.Subcommands = collectAgentCommands(sub)

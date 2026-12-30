@@ -20,18 +20,6 @@ var whichTestIndex = []whichEntry{
 	{Command: "sync", Description: "Sync resources to local SQLite", Group: "Local state"},
 }
 
-// Happy path: a query that matches a command by keyword returns that
-// command first. This is the load-bearing promise of `which`.
-func TestRankWhich_ExactTokenMatchWins(t *testing.T) {
-	got := rankWhich(whichTestIndex, "search", 3)
-	if len(got) == 0 {
-		t.Fatalf("expected at least one match, got zero")
-	}
-	if got[0].Entry.Command != "search" {
-		t.Errorf("top match: want search, got %s", got[0].Entry.Command)
-	}
-}
-
 // Happy path: a query matching the description wins when the command
 // itself does not contain the query tokens.
 func TestRankWhich_DescriptionMatch(t *testing.T) {

@@ -6,7 +6,7 @@
 // Auto.dev's free tier is 1,000 calls/month, so the CLI meters every live
 // request into the local store and surfaces month-to-date usage in doctor.
 // This is local accounting — it cannot see calls made from other machines or
-// tools using the same key. The number is a floor, not the provider's truth.
+// tools using the same key, so it is not the provider's truth.
 
 package cli
 
@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"sync"
 	"time"
 
@@ -32,13 +31,13 @@ var quotaWarnOnce sync.Once
 // store failure never fails the user's command.
 func recordAPICall(limit int, stderr io.Writer) func(method, path string, status int) {
 	return func(method, path string, status int) {
-		db, err := store.OpenWithContext(context.Background(), defaultDBPath("autodev-inventory-pp-cli"))
+		db, err := store.OpenWithContext(context.Background(), defaultDBPath())
 		if err != nil {
 			return
 		}
 		defer db.Close()
 		calls, err := db.RecordAPICall(time.Now())
-		if err != nil || limit <= 0 {
+		if err != nil {
 			return
 		}
 		warnAt := int(math.Ceil(float64(limit) * quotaWarnFraction))
@@ -59,7 +58,7 @@ func collectQuotaReport(ctx context.Context, limit int) map[string]any {
 		"limit":  limit,
 		"source": "local ledger (calls from this machine only)",
 	}
-	db, err := openStoreForRead(ctx, "autodev-inventory-pp-cli")
+	db, err := openStoreForRead(ctx)
 	if err != nil {
 		report["status"] = "error"
 		report["error"] = err.Error()
@@ -85,20 +84,16 @@ func collectQuotaReport(ctx context.Context, limit int) map[string]any {
 	if !last.IsZero() {
 		report["last_call_at"] = last.UTC().Format(time.RFC3339)
 	}
-	if limit > 0 {
-		pct := float64(calls) / float64(limit) * 100
-		report["used_pct"] = math.Round(pct*10) / 10
-		switch {
-		case calls >= limit:
-			report["status"] = "exhausted"
-			report["hint"] = "Monthly limit reached (locally counted). Use --data-source local until the reset, or raise monthly_call_limit in config."
-		case pct >= quotaWarnFraction*100:
-			report["status"] = "warn"
-			report["hint"] = "Approaching the monthly limit. Prefer cached reads (--data-source local) and bounded syncs (sync --max-pages)."
-		default:
-			report["status"] = "ok"
-		}
-	} else {
+	pct := float64(calls) / float64(limit) * 100
+	report["used_pct"] = math.Round(pct*10) / 10
+	switch {
+	case calls >= limit:
+		report["status"] = "exhausted"
+		report["hint"] = "Monthly limit reached (locally counted). Use --data-source local until the reset, or raise monthly_call_limit in config."
+	case pct >= quotaWarnFraction*100:
+		report["status"] = "warn"
+		report["hint"] = "Approaching the monthly limit. Prefer cached reads (--data-source local) and bounded syncs (sync --max-pages)."
+	default:
 		report["status"] = "ok"
 	}
 	return report
@@ -124,6 +119,3 @@ func renderQuotaReport(w io.Writer, rep map[string]any) {
 		fmt.Fprintf(w, "    hint: %v\n", hint)
 	}
 }
-
-// quotaStderr is where the near-limit warning goes; tests swap it.
-var quotaStderr io.Writer = os.Stderr

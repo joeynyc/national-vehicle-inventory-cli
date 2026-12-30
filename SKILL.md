@@ -8,7 +8,7 @@ metadata: '{"openclaw":{"requires":{"bins":["autodev-inventory-pp-cli"]},"instal
 
 # Autodev Inventory — Printing Press CLI
 
-OpenAPI seed for the National Vehicle Inventory CLI, targeting the Auto.dev Vehicle Listings API. Auto.dev returns real dealer inventory (price, mileage, dealer, VIN, specs) and has a genuinely usable free tier (1,000 calls/month on the free Starter tier). Auth is a Bearer token in the Authorization header. This spec is scoped to active listing search and single-VIN lookup, the first production workflow for the CLI.
+Search U.S. dealer inventory through the Auto.dev Vehicle Listings API (free Starter tier: 1,000 calls/month) and query cached results locally.
 
 ## When Not to Use This CLI
 
@@ -16,10 +16,10 @@ Do not activate this CLI for requests that require creating, updating, deleting,
 
 ## Command Reference
 
-**listings** — Manage listings
+Run `sync` once, then prefer the cached commands: they cost no API calls.
 
-- `autodev-inventory-pp-cli listings get-by-vin` — Fetch the active listing matching a specific 17-character VIN.
-- `autodev-inventory-pp-cli listings search-vehicle` — Search active dealer listings by location, vehicle, price, mileage, and condition.
+- `autodev-inventory-pp-cli vin|dealers|history|analytics|export` — read cached listings (`vin` does one live lookup on a miss).
+- `autodev-inventory-pp-cli listings search-vehicle|get-by-vin`, `sync`, `watch run` — call the API. `watch add|list` manage saved searches.
 
 
 ### Finding the right command
@@ -57,16 +57,15 @@ Add `--agent` to any command. Expands to: `--json --compact --no-input --no-colo
 - **Filterable** — `--select` keeps a subset of fields. Dotted paths descend into nested structures; arrays traverse element-wise. Critical for keeping context small on verbose APIs:
 
   ```bash
-  autodev-inventory-pp-cli listings get-by-vin mock-value --agent --select id,name,status
+  autodev-inventory-pp-cli listings get-by-vin 1GCUDEED0PZ000000 --agent --select vin,vehicle.make,retailListing.price
   ```
 - **Previewable** — `--dry-run` shows the request without sending
 - **Offline-friendly** — sync/search commands can use the local SQLite store when available
 - **Non-interactive** — never prompts, every input is a flag
-- **Read-only** — do not use this CLI for create, update, delete, publish, comment, upvote, invite, order, send, or other mutating requests
 
 ### Response envelope
 
-Commands that read from the local store or the API wrap output in a provenance envelope:
+`listings` commands and `watch run` wrap output in a provenance envelope; other commands print the bare result:
 
 ```json
 {
@@ -89,11 +88,9 @@ autodev-inventory-pp-cli feedback list --json --limit 10
 
 Entries are stored locally at `~/.autodev-inventory-pp-cli/feedback.jsonl`. They are never POSTed unless `AUTODEV_INVENTORY_FEEDBACK_ENDPOINT` is set AND either `--send` is passed or `AUTODEV_INVENTORY_FEEDBACK_AUTO_SEND=true`. Default behavior is local-only.
 
-Write what *surprised* you, not a bug report. Short, specific, one line: that is the part that compounds.
-
 ## Output Delivery
 
-Every command accepts `--deliver <sink>`. The output goes to the named sink in addition to (or instead of) stdout, so agents can route command results without hand-piping. Three sinks are supported:
+Every command accepts `--deliver <sink>`. The output goes to the named sink in addition to stdout, so agents can route command results without hand-piping. Three sinks are supported:
 
 | Sink | Effect |
 |------|--------|
@@ -101,15 +98,15 @@ Every command accepts `--deliver <sink>`. The output goes to the named sink in a
 | `file:<path>` | Atomically write output to `<path>` (tmp + rename) |
 | `webhook:<url>` | POST the output body to the URL (`application/json` or `application/x-ndjson` when `--compact`) |
 
-Unknown schemes are refused with a structured error naming the supported set. Webhook failures return non-zero and log the URL + HTTP status on stderr.
+Unknown schemes are refused with an error naming the supported set. Webhook failures return non-zero and log the URL + HTTP status on stderr.
 
 ## Named Profiles
 
-A profile is a saved set of flag values, reused across invocations. Use it when a scheduled agent calls the same command every run with the same configuration - HeyGen's "Beacon" pattern.
+A profile is a saved set of flag values, reused across invocations. Use it when a scheduled agent calls the same command every run with the same configuration.
 
 ```
 autodev-inventory-pp-cli profile save briefing --json
-autodev-inventory-pp-cli --profile briefing listings get-by-vin mock-value
+autodev-inventory-pp-cli --profile briefing listings get-by-vin 1GCUDEED0PZ000000
 autodev-inventory-pp-cli profile list --json
 autodev-inventory-pp-cli profile show briefing
 autodev-inventory-pp-cli profile delete briefing --yes
@@ -153,7 +150,7 @@ Parse `$ARGUMENTS`:
 
 1. From the cloned repository, install the MCP server:
 	```bash
-	make install-mcp
+	make install install-mcp
    ```
 2. Register with Claude Code:
    ```bash
@@ -165,7 +162,7 @@ Parse `$ARGUMENTS`:
 
 1. Check if installed: `which autodev-inventory-pp-cli`
    If not found, offer to install (see CLI Installation above).
-2. Match the user query to the best command from the Unique Capabilities and Command Reference above.
+2. Match the user query to the best command from the Command Reference above.
 3. Execute with the `--agent` flag:
    ```bash
    autodev-inventory-pp-cli <command> [subcommand] [args] --agent

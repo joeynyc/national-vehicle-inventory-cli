@@ -15,7 +15,7 @@ import (
 // exactly what a regeneration would lose. Listed files may legitimately be
 // absent — some patches record files they removed.
 func TestPatchManifestCoversEveryPatchedFile(t *testing.T) {
-	root := repoRoot(t)
+	root := filepath.Join("..", "..")
 	raw, err := os.ReadFile(filepath.Join(root, ".printing-press-patches.json"))
 	if err != nil {
 		t.Fatalf("read manifest: %v", err)
@@ -69,23 +69,5 @@ func TestPatchManifestCoversEveryPatchedFile(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walk: %v", err)
-	}
-}
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, ".printing-press-patches.json")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("could not locate repo root")
-		}
-		dir = parent
 	}
 }

@@ -22,13 +22,13 @@ jobs:
       - name: Validate manifests and OpenAPI YAML
         run: |
           jq empty manifest.json tools-manifest.json .printing-press.json .printing-press-patches.json
-          ruby -e 'require "yaml"; YAML.load_file("spec.yaml"); YAML.load_file("docs/autodev-openapi.yaml")'
+          ruby -e 'require "yaml"; YAML.load_file("spec.yaml")'
       - name: Vet
         run: go vet ./...
       - name: Race tests
         run: go test -race ./...
       - name: Full local proof gate
-        run: make verify
+        run: make build-all dry-run watch-proof auth-proof
 
   lint:
     runs-on: ubuntu-latest
@@ -40,8 +40,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      # The generated baseline carries ~58 pre-existing findings in DO-NOT-EDIT
-      # files; gate only on issues introduced by the change under review.
+      # Gate only on new issues; the existing baseline is not lint-clean.
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.14.0

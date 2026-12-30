@@ -22,13 +22,12 @@ import (
 // the tool's schema.
 func shellOutToCLI(cliPath func() (string, error), commandPath []string, readOnly bool) server.ToolHandlerFunc {
 	lookupPath, lookupErr := cliPath()
-	prefixArgs := append([]string{}, commandPath...)
 	return func(ctx context.Context, req mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
 		if lookupErr != nil {
 			return mcplib.NewToolResultError(fmt.Sprintf("companion CLI binary not found: %v\nTried sibling lookup, AUTODEV_INVENTORY_CLI_PATH env var, and PATH.", lookupErr)), nil
 		}
 		args := req.GetArguments()
-		finalArgs := append([]string{}, prefixArgs...)
+		finalArgs := append([]string{}, commandPath...)
 		finalArgs = append(finalArgs, cliArgsFromMCP(args)...)
 		if raw, _ := args["args"].(string); strings.TrimSpace(raw) != "" {
 			finalArgs = append(finalArgs, splitShellArgs(raw)...)

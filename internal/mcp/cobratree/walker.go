@@ -12,24 +12,11 @@ import (
 // RegisterAll walks root's user-facing Cobra commands and registers shell-out
 // MCP tools for commands that are not already covered by typed endpoint tools.
 func RegisterAll(s *server.MCPServer, root *cobra.Command, cliPath func() (string, error)) {
-	if root == nil {
-		return
-	}
 	walk(root, nil, func(cmd *cobra.Command, path []string) {
-		switch classify(cmd) {
-		case commandHidden:
-			return
-		case commandEndpoint, commandFramework:
-			return
-		}
-		if !cmd.Runnable() {
+		if endpointID(cmd) != "" || !cmd.Runnable() {
 			return
 		}
 
-		toolName := toolNameForPath(path)
-		if toolName == "" {
-			return
-		}
 		options := []mcplib.ToolOption{mcplib.WithDescription(descriptionFor(cmd))}
 		options = append(options, toolOptionsForFlags(cmd)...)
 		if commandTakesArgs(cmd) {
@@ -38,20 +25,18 @@ func RegisterAll(s *server.MCPServer, root *cobra.Command, cliPath func() (strin
 		if isMCPReadOnly(cmd) {
 			options = append(options, mcplib.WithReadOnlyHintAnnotation(true), mcplib.WithDestructiveHintAnnotation(false))
 		}
-		s.AddTool(mcplib.NewTool(toolName, options...), shellOutToCLI(cliPath, path, isMCPReadOnly(cmd)))
+		s.AddTool(mcplib.NewTool(toolNameForPath(path), options...), shellOutToCLI(cliPath, path, isMCPReadOnly(cmd)))
 	})
 }
 
 func walk(cmd *cobra.Command, path []string, visit func(*cobra.Command, []string)) {
 	for _, child := range cmd.Commands() {
-		if child.Hidden || isMCPHidden(child) {
+		if child.Hidden || frameworkCommands[child.Name()] {
 			continue
 		}
 		childPath := append(append([]string{}, path...), child.Name())
 		visit(child, childPath)
-		if kind := classify(child); kind != commandHidden && kind != commandFramework {
-			walk(child, childPath, visit)
-		}
+		walk(child, childPath, visit)
 	}
 }
 
@@ -59,8 +44,5 @@ func descriptionFor(cmd *cobra.Command) string {
 	if cmd.Long != "" {
 		return cmd.Long
 	}
-	if cmd.Short != "" {
-		return cmd.Short
-	}
-	return "Run `" + cmd.CommandPath() + "` through the companion CLI binary."
+	return cmd.Short
 }

@@ -16,22 +16,27 @@ import (
 	"autodev-inventory-pp-cli/internal/store"
 )
 
-func TestExportZeroLimitExportsEveryListing(t *testing.T) {
-	path := t.TempDir() + "/data.db"
+func seedListings(t *testing.T, path string, items ...json.RawMessage) {
+	t.Helper()
 	db, err := store.Open(path)
 	if err != nil {
 		t.Fatalf("store.Open() error = %v", err)
 	}
-	items := make([]json.RawMessage, 250)
-	for i := range items {
-		items[i] = json.RawMessage(fmt.Sprintf(`{"vin":"VIN%03d"}`, i))
-	}
-	if stored, _, err := db.UpsertBatch(listingsResourceType, items); err != nil || stored != 250 {
+	if stored, _, err := db.UpsertBatch(listingsResourceType, items); err != nil || stored != len(items) {
 		t.Fatalf("UpsertBatch() stored %d, err %v", stored, err)
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("store.Close() error = %v", err)
 	}
+}
+
+func TestExportZeroLimitExportsEveryListing(t *testing.T) {
+	path := t.TempDir() + "/data.db"
+	items := make([]json.RawMessage, 250)
+	for i := range items {
+		items[i] = json.RawMessage(fmt.Sprintf(`{"vin":"VIN%03d"}`, i))
+	}
+	seedListings(t, path, items...)
 
 	cmd := newExportCmd(&rootFlags{})
 	var stdout bytes.Buffer
@@ -48,16 +53,7 @@ func TestExportZeroLimitExportsEveryListing(t *testing.T) {
 
 func TestExportMissingVINIsNotFound(t *testing.T) {
 	path := t.TempDir() + "/data.db"
-	db, err := store.Open(path)
-	if err != nil {
-		t.Fatalf("store.Open() error = %v", err)
-	}
-	if _, _, err := db.UpsertBatch(listingsResourceType, []json.RawMessage{json.RawMessage(`{"vin":"VINCACHED"}`)}); err != nil {
-		t.Fatalf("UpsertBatch() error = %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("store.Close() error = %v", err)
-	}
+	seedListings(t, path, json.RawMessage(`{"vin":"VINCACHED"}`))
 
 	cmd := newExportCmd(&rootFlags{})
 	cmd.SilenceUsage = true
@@ -65,7 +61,7 @@ func TestExportMissingVINIsNotFound(t *testing.T) {
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"listings", "NOPE", "--db", path})
-	err = cmd.Execute()
+	err := cmd.Execute()
 	if code := ExitCode(err); code != 3 {
 		t.Fatalf("exit code = %d, want 3; err=%v", code, err)
 	}
@@ -77,7 +73,7 @@ func TestExportMissingVINIsNotFound(t *testing.T) {
 	cmd = newExportCmd(&rootFlags{})
 	stdout.Reset()
 	cmd.SetOut(&stdout)
-	cmd.SetArgs([]string{"listings", "vincached", "--db", path})
+	cmd.SetArgs([]string{"listings", "vincached", "--db", path, "--format", "jsonl"})
 	if err := cmd.Execute(); err != nil || !strings.Contains(stdout.String(), "VINCACHED") {
 		t.Fatalf("lower-case VIN export: err=%v out=%q", err, stdout.String())
 	}
@@ -135,17 +131,8 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 	t.Setenv("AUTODEV_INVENTORY_BASE_URL", srv.URL)
 	t.Setenv("AUTO_DEV_VEHICLE_TOKEN", "test")
 
-	db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
 	raw, _ := json.Marshal(sampleListing("1GNS6TKL1TR119960", 89486))
-	if _, _, err := db.UpsertBatch(listingsResourceType, []json.RawMessage{raw}); err != nil {
-		t.Fatalf("UpsertBatch() error = %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("store.Close() error = %v", err)
-	}
+	seedListings(t, defaultDBPath(), raw)
 
 	cmd := newVinCmd(&rootFlags{asJSON: true, compact: true, dataSource: "live", noCache: true, configPath: filepath.Join(home, "config.toml")})
 	var stdout bytes.Buffer
@@ -162,7 +149,7 @@ func TestVinLiveBypassesCacheAndWritesThrough(t *testing.T) {
 		t.Fatalf("live vin should print the live price, got %q", stdout.String())
 	}
 
-	db, err = store.Open(defaultDBPath("autodev-inventory-pp-cli"))
+	db, err := store.Open(defaultDBPath())
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}

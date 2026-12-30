@@ -55,19 +55,23 @@ func (s *Store) APIUsage(month string) (int, time.Time, error) {
 }
 
 // ListingHistory returns cached snapshots for a VIN, newest first. Each row
-// is one observation captured during a sync, so callers can track price and
-// availability changes over time.
+// is recorded when a sync or live lookup sees a new price or mileage.
 func (s *Store) ListingHistory(resourceType, vin string, limit int) ([]json.RawMessage, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.db.Query(
+	return s.queryData(
 		`SELECT data FROM listing_snapshots
 		 WHERE resource_type = ? AND vin = ?
 		 ORDER BY observed_at DESC
 		 LIMIT ?`,
 		resourceType, vin, limit,
 	)
+}
+
+// queryData returns the single data column selected by query.
+func (s *Store) queryData(query string, args ...any) ([]json.RawMessage, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

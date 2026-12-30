@@ -178,7 +178,10 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Listing"
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Listing"
         "401":
           description: Invalid or missing API key.
         "404":

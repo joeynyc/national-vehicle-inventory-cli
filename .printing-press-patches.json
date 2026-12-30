@@ -6,8 +6,8 @@
   "patches": [
     {
       "id": "domain-commands-autodev",
-      "summary": "Added hand-built vin, dealers, history, and watch commands plus a per-VIN listing_snapshots table (a row only when price or miles changes) on top of the generated Auto.dev CLI, and adapted the generated foundation to Auto.dev's page-based, enveloped API: data[] unwrapping, page-based pagination via links.next, VIN-keyed live read-through caching, explicit boolean filters, and vin in the compact allowlist.",
-      "reason": "The 3.4.3 generator emits only the foundation plus spec-derived listings commands; the transcendence inventory workflows (cached VIN lookup, dealer rollup, price/availability history, saved searches) are not generated and were ported from the prior MarketCheck build and remapped to Auto.dev's response shape (vehicle.*, retailListing.*). Several generator assumptions did not fit Auto.dev: (1) results are wrapped in {data:[...], links, total, ...}, which the live search path printed verbatim instead of unwrapping; (2) pagination is page-based with a links.next URL, but the generator defaulted to cursor/after, so sync and --all stopped after page 1; (3) live read-through caching only stored items with an id field, but listings key on vin and snapshots only fire via upsertListingsTx, so live results did not power vin/history/dealers; (4) the request-cleaning layer dropped boolean false, so retailListing.used=false (new cars) could not be sent; (5) the generic --compact allowlist dropped every listing field.",
+      "summary": "Added vin, dealers, history and watch commands with a listing_snapshots table, and adapted the generated client, sync and store to Auto.dev's page-based, enveloped, VIN-keyed API.",
+      "reason": "The generator emits only spec-derived listings commands and assumes bare results, cursor pagination and an id field, none of which match Auto.dev.",
       "files": [
         "internal/cli/domain_commands.go",
         "internal/cli/root.go",
@@ -121,7 +121,6 @@
       "reason": "The repository built locally but could not parse its source spec and had no automated gate against metadata, formatting, race, or verification regressions.",
       "files": [
         "spec.yaml",
-        "docs/autodev-openapi.yaml",
         "manifest.json",
         "tools-manifest.json",
         "Makefile",
@@ -138,7 +137,6 @@
         "internal/cli/listings_search-vehicle.go",
         "internal/cli/sync.go",
         "internal/cli/which.go",
-        "internal/types/types.go",
         ".golangci.yml"
       ],
       "validated_outcome": "Both specs parse as YAML, all JSON manifests validate, and CI runs formatting, vet, race tests, and make verify."
@@ -211,8 +209,8 @@
     },
     {
       "id": "review-fixes",
-      "summary": "Fixed export truncation and missing-VIN output, made auth logout clear every stored credential without persisting the env token, kept the SQLite store and HTTP cache owner-only, made --data-source live bypass vin's cache and write through, pointed the MCP client at AUTODEV_INVENTORY_CONFIG, and removed stray tabs in help examples.",
-      "reason": "A code review of the readiness branch found these contract violations: Store.List capped '0 = unlimited' at 200 rows, export and logout contradicted exit-code and secure-token-handling promises, the DB was created 0644 despite owner-only docs, and live mode did not always call the API.",
+      "summary": "Fixed contract violations in export, auth logout, store and cache permissions, --data-source live, and the MCP client's config path.",
+      "reason": "A code review found export, logout, file modes and live reads contradicting their documented behavior.",
       "files": [
         "internal/store/store.go",
         "internal/store/permissions_test.go",
@@ -260,6 +258,31 @@
           "reason": "The generator emits all three defects for every printed CLI."
         }
       ]
+    },
+    {
+      "id": "slop-removal",
+      "summary": "Removed unused generated code (response cache, fan-out, probe, OAuth refresh, write verbs, never-shipped migrations), duplicate helpers, tests that could not fail, and the second copy of the API spec.",
+      "reason": "None of it was reachable from the CLI or MCP server. A regeneration restores it, so delete it again afterwards.",
+      "files": [
+        "docs/MVP.md",
+        "docs/autodev-openapi.yaml",
+        "internal/cache/cache.go",
+        "internal/cliutil/fanout.go",
+        "internal/cliutil/probe.go",
+        "internal/cliutil/verifyenv.go",
+        "internal/types/types.go",
+        "internal/cliutil/ratelimit.go",
+        "internal/cliutil/text.go",
+        "internal/client/client.go",
+        "internal/config/config.go",
+        "internal/mcp/tools.go",
+        "internal/mcp/cobratree/classify.go",
+        "internal/store/store.go",
+        "internal/cli/helpers.go",
+        "internal/cli/doctor.go",
+        "internal/cli/sync.go"
+      ],
+      "validated_outcome": "Build, vet, race tests and make verify pass; command output matches the previous build apart from the fixes in serious-bug-fixes and clearer help text."
     }
   ]
 }

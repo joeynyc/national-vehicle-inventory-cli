@@ -7,23 +7,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/pelletier/go-toml/v2"
 )
 
 type Config struct {
-	BaseURL             string    `toml:"base_url"`
-	AuthHeaderVal       string    `toml:"auth_header"`
-	AuthSource          string    `toml:"-"`
-	AccessToken         string    `toml:"access_token"`
-	RefreshToken        string    `toml:"refresh_token"`
-	TokenExpiry         time.Time `toml:"token_expiry"`
-	ClientID            string    `toml:"client_id"`
-	ClientSecret        string    `toml:"client_secret"`
-	Path                string    `toml:"-"`
-	AutoDevVehicleToken string    `toml:"dev_vehicle_token"`
+	BaseURL             string `toml:"base_url"`
+	AuthHeaderVal       string `toml:"auth_header"`
+	AuthSource          string `toml:"-"`
+	AccessToken         string `toml:"access_token"`
+	Path                string `toml:"-"`
+	AutoDevVehicleToken string `toml:"dev_vehicle_token"`
 	// MonthlyCallLimit is the plan's live-call ceiling used by doctor's quota
 	// report and the near-limit warning. 0 falls back to DefaultMonthlyCallLimit.
 	// PATCH (quota-ledger).
@@ -46,7 +40,6 @@ func Load(configPath string) (*Config, error) {
 		BaseURL: "https://api.auto.dev",
 	}
 
-	// Resolve config path
 	path := configPath
 	if path == "" {
 		path = os.Getenv("AUTODEV_INVENTORY_CONFIG")
@@ -57,7 +50,6 @@ func Load(configPath string) (*Config, error) {
 	}
 	cfg.Path = path
 
-	// Try to load config file
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if err := toml.Unmarshal(data, cfg); err != nil {
@@ -67,7 +59,6 @@ func Load(configPath string) (*Config, error) {
 		return nil, fmt.Errorf("reading config %s: %w", path, err)
 	}
 
-	// Env var overrides
 	if v := os.Getenv("AUTO_DEV_VEHICLE_TOKEN"); v != "" {
 		cfg.AutoDevVehicleToken = v
 		cfg.AuthSource = "env:AUTO_DEV_VEHICLE_TOKEN"
@@ -96,25 +87,8 @@ func (c *Config) AuthHeader() string {
 	return ""
 }
 
-func applyAuthFormat(format string, replacements map[string]string) string {
-	if format == "" {
-		return ""
-	}
-	for key, value := range replacements {
-		format = strings.ReplaceAll(format, "{"+key+"}", value)
-	}
-	if strings.Contains(format, "{") {
-		return ""
-	}
-	return format
-}
-
-func (c *Config) SaveTokens(clientID, clientSecret, accessToken, refreshToken string, expiry time.Time) error {
-	c.ClientID = clientID
-	c.ClientSecret = clientSecret
-	c.AccessToken = accessToken
-	c.RefreshToken = refreshToken
-	c.TokenExpiry = expiry
+func (c *Config) SaveToken(token string) error {
+	c.AccessToken = token
 	return c.save()
 }
 
@@ -125,9 +99,6 @@ func (c *Config) SaveTokens(clientID, clientSecret, accessToken, refreshToken st
 // are credentials too and were previously left in place.
 func (c *Config) ClearTokens() error {
 	c.AccessToken = ""
-	c.RefreshToken = ""
-	c.TokenExpiry = time.Time{}
-	c.ClientSecret = ""
 	c.AutoDevVehicleToken = ""
 	c.AuthHeaderVal = ""
 	return c.save()
@@ -164,6 +135,3 @@ func (c *Config) FilePermissionIssue() string {
 	}
 	return ""
 }
-
-// Ensure strings import is used
-var _ = strings.ReplaceAll

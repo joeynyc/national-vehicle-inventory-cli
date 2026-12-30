@@ -24,15 +24,6 @@ Add `--agent` to command invocations for JSON, compact output, non-interactive d
 autodev-inventory-pp-cli <command> --agent
 ```
 
-Before running an unfamiliar command that may mutate remote state, inspect its help and prefer a dry run:
-
-```bash
-autodev-inventory-pp-cli <command> --help
-autodev-inventory-pp-cli <command> --dry-run --agent
-```
-
-Use `--yes --no-input` only after the target, arguments, and side effects are clear.
-
 For install, auth, examples, and longer product guidance, read `README.md` and `SKILL.md`. This file intentionally stays small so repo-local agents get invariant local guidance without duplicating the generated docs.
 
 ## Local Customizations
@@ -80,4 +71,4 @@ Use `deferred_to_upstream` when a local patch is a temporary bridge for a missin
 
 This file is an **index of customizations**, not a second copy of the diff. Diffs live in `git`; the manifest is what tells the next agent (or regeneration tooling) what was customized and why. Keep `summary` and `reason` short -- if you find yourself writing tables of field renames or code transformations, that detail belongs in the commit message, not here.
 
-Inline `// PATCH:` source comments are optional. If you find them helpful as a navigation aid (`grep -rn 'PATCH' .` surfaces customized sites), feel free to add them -- but they aren't required and aren't enforced by any CI.
+Inline `// PATCH:` source comments are optional navigation aids. A marker written as `PATCH (<patch-id>)` must have its file listed under that id in the manifest; `go test ./internal/cli` checks it.

@@ -5,12 +5,18 @@ import (
 	"testing"
 )
 
-func TestSnapshotsRecordOnlyPriceOrMileageChanges(t *testing.T) {
+func openTestStore(t *testing.T) *Store {
+	t.Helper()
 	s, err := Open(t.TempDir() + "/data.db")
 	if err != nil {
-		t.Fatalf("Open() error = %v", err)
+		t.Fatalf("open: %v", err)
 	}
-	defer func() { _ = s.Close() }()
+	t.Cleanup(func() { _ = s.Close() })
+	return s
+}
+
+func TestSnapshotsRecordOnlyPriceOrMileageChanges(t *testing.T) {
+	s := openTestStore(t)
 
 	sync := func(listing string) {
 		t.Helper()
@@ -23,7 +29,7 @@ func TestSnapshotsRecordOnlyPriceOrMileageChanges(t *testing.T) {
 	sync(`{"vin":"V1","retailListing":{"price":43000,"miles":100,"dealer":"A"}}`) // price drop
 	sync(`{"vin":"V1","retailListing":{"price":43000,"miles":150,"dealer":"A"}}`) // miles change
 	sync(`{"vin":"V1","retailListing":{"price":43000,"miles":150,"dealer":"A"}}`) // unchanged
-	sync(`{"vin":"V2","retailListing":{"price":43000,"miles":150}}`)              // other VIN
+	sync(`{"id":"x","vin":"V2","retailListing":{"price":43000,"miles":150}}`)     // other VIN
 
 	history, err := s.ListingHistory("listings", "V1", 0)
 	if err != nil {

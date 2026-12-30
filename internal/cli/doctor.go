@@ -71,7 +71,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := map[string]any{}
 
-			// Check config
 			cfg, err := config.Load(flags.configPath)
 			if err != nil {
 				report["config"] = fmt.Sprintf("error: %s", err)
@@ -86,7 +85,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				}
 			}
 
-			// Check auth
 			if cfg != nil {
 				header := cfg.AuthHeader()
 				if header == "" {
@@ -98,29 +96,13 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				}
 			}
 
-			// Check auth environment variables
-			authEnvChecked := 0
-			authEnvSet := 0
-			authEnvChecked++
-			if os.Getenv("AUTO_DEV_VEHICLE_TOKEN") != "" {
-				authEnvSet++
-			}
-			if authEnvSet == 0 {
-				report["env_vars"] = fmt.Sprintf("none set (checked %d)", authEnvChecked)
+			if os.Getenv("AUTO_DEV_VEHICLE_TOKEN") == "" {
+				report["env_vars"] = "none set (checked 1)"
 			} else {
-				report["env_vars"] = fmt.Sprintf("%d/%d set", authEnvSet, authEnvChecked)
+				report["env_vars"] = "1/1 set"
 			}
 
-			// Check API connectivity and validate credentials.
-			//
-			// The doctor uses the same client every other command uses --
-			// flags.newClient() returns a *client.Client wrapping whatever
-			// transport the spec declared (Surf for browser-chrome, stdlib
-			// for standard). A separate stdlib http.Client would silently
-			// bypass that choice and report false negatives against
-			// Cloudflare-fronted, Akamai-fronted, or otherwise bot-detected
-			// sites. By going through flags.newClient(), the doctor's
-			// reachability verdict matches what real commands experience.
+			// Probe with the client real commands use, so the verdict matches them.
 			if cfg != nil && cfg.BaseURL != "" {
 				c, clientErr := flags.newClient()
 				if clientErr != nil {
@@ -164,33 +146,15 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 					} else if reachErr != nil && !errors.As(reachErr, &reachAPIErr) {
 						report["credentials"] = "skipped (API unreachable)"
 					} else {
-						verifyPath := "/"
-						authParams := map[string]string{}
-						authHeaders := map[string]string{}
-						authHeaders["Authorization"] = authHeader
-						authHeaders["User-Agent"] = "autodev-inventory-pp-cli"
-						_, authErr := c.GetWithHeaders(verifyPath, authParams, authHeaders)
-						var authAPIErr *client.APIError
 						switch {
-						case authErr == nil:
+						case reachErr == nil:
 							report["credentials"] = "valid"
-						case errors.As(authErr, &authAPIErr):
-							switch {
-							case authAPIErr.StatusCode == 401 || authAPIErr.StatusCode == 403:
-								// The probe hit the bare base URL because no auth.verify_path
-								// is configured in the spec. Many APIs return 401/403 from a
-								// bare versioned root regardless of token validity (the path
-								// isn't routed but the gateway still demands credentials).
-								// Don't claim invalid without certainty — set verify_path to
-								// a known-good authenticated GET (e.g. /me, /v1/account, /user)
-								// for a definitive verdict.
-								report["credentials"] = fmt.Sprintf("inconclusive (HTTP %d from base URL — set auth.verify_path in spec for a definitive probe)", authAPIErr.StatusCode)
-							default:
-								// Non-auth HTTP error (404, 500, etc.) — don't blame credentials
-								report["credentials"] = fmt.Sprintf("ok (HTTP %d from %s, but auth was accepted)", authAPIErr.StatusCode, verifyPath)
-							}
+						case reachAPIErr.StatusCode == 401 || reachAPIErr.StatusCode == 403:
+							// A gateway can answer 401/403 for "/" whatever the token is.
+							report["credentials"] = fmt.Sprintf("inconclusive (HTTP %d from base URL — set auth.verify_path in spec for a definitive probe)", reachAPIErr.StatusCode)
 						default:
-							report["credentials"] = fmt.Sprintf("error: %s", authErr)
+							// Non-auth HTTP error (404, 500, etc.) — don't blame credentials
+							report["credentials"] = fmt.Sprintf("ok (HTTP %d from /, but auth was accepted)", reachAPIErr.StatusCode)
 						}
 					}
 				}
@@ -201,13 +165,15 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			// Surfaces rows + last_synced_at per resource, schema version,
 			// and a fresh/stale/unknown verdict so agents can introspect
 			// whether to trust the cached data before issuing queries.
-			report["cache"] = collectCacheReport(cmd.Context(), "")
+			cacheReport := collectCacheReport(cmd.Context())
+			report["cache"] = cacheReport
 			// PATCH (quota-ledger): month-to-date live-call usage vs plan cap.
 			quotaLimit := config.DefaultMonthlyCallLimit
 			if cfg != nil {
 				quotaLimit = cfg.EffectiveMonthlyCallLimit()
 			}
-			report["quota"] = collectQuotaReport(cmd.Context(), quotaLimit)
+			quotaReport := collectQuotaReport(cmd.Context(), quotaLimit)
+			report["quota"] = quotaReport
 
 			report["version"] = version
 
@@ -218,7 +184,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				return doctorExitForFailOn(failOn, report)
 			}
 
-			// Human-readable output with color
 			w := cmd.OutOrStdout()
 			checkKeys := []struct{ key, label string }{
 				{"config", "Config"},
@@ -234,9 +199,6 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 				s := fmt.Sprintf("%v", v)
 				indicator := green("OK")
 				switch {
-				case strings.HasPrefix(s, "optional"):
-					// Optional-auth CLI with no key set — informational, not a failure.
-					indicator = yellow("INFO")
 				case strings.HasPrefix(s, "inconclusive"):
 					// The credential probe could not produce a definitive verdict
 					// (typically because the bare base URL returns 401/403 even for
@@ -245,21 +207,14 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 					indicator = yellow("WARN")
 				case strings.Contains(s, "error") || strings.Contains(s, "not configured") || strings.Contains(s, "unreachable") || strings.Contains(s, "invalid") || strings.Contains(s, "missing"):
 					indicator = red("FAIL")
-				case s == "not required":
-					// Public APIs: no auth needed is a healthy state, not a warning.
-					indicator = green("OK")
-				case strings.Contains(s, "not ") || strings.Contains(s, "skipped") || strings.Contains(s, "inferred"):
-					indicator = yellow("WARN")
 				}
 				fmt.Fprintf(w, "  %s %s: %s\n", indicator, ck.label, s)
 			}
-			// Print info keys without status indicator
 			for _, key := range []string{"config_path", "base_url", "auth_source", "version"} {
 				if v, ok := report[key]; ok {
 					fmt.Fprintf(w, "  %s: %v\n", key, v)
 				}
 			}
-			// Print auth setup hints (indented under Auth line)
 			if hint, ok := report["auth_hint"]; ok {
 				fmt.Fprintf(w, "  hint: %v\n", hint)
 			}
@@ -268,16 +223,8 @@ func newDoctorCmd(flags *rootFlags) *cobra.Command {
 			}
 			// Cache section: render after the primary health block so it
 			// sits next to version info, mirroring the JSON report layout.
-			if cacheAny, ok := report["cache"]; ok {
-				if cacheRep, ok := cacheAny.(map[string]any); ok {
-					renderCacheReport(w, cacheRep)
-				}
-			}
-			if quotaAny, ok := report["quota"]; ok {
-				if quotaRep, ok := quotaAny.(map[string]any); ok {
-					renderQuotaReport(w, quotaRep)
-				}
-			}
+			renderCacheReport(w, cacheReport)
+			renderQuotaReport(w, quotaReport)
 			return doctorExitForFailOn(failOn, report)
 		},
 	}
@@ -329,13 +276,9 @@ func doctorExitForFailOn(failOn string, report map[string]any) error {
 // and returns a map summarising cache health. Never panics on missing DB
 // or open failure; returns a map with status=unknown or status=error so the
 // caller can render and agents can interpret.
-//
-// staleAfterSpec is the CLI's configured threshold (e.g. "6h"); empty means
-// use the runtime default. The default is deliberately conservative (6h)
-// because the alternative is no freshness story at all.
-func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]any {
+func collectCacheReport(ctx context.Context) map[string]any {
 	report := map[string]any{}
-	dbPath := defaultDBPath("autodev-inventory-pp-cli")
+	dbPath := defaultDBPath()
 	report["db_path"] = dbPath
 
 	fi, err := os.Stat(dbPath)
@@ -364,16 +307,9 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 	}
 
 	staleAfter := 6 * time.Hour
-	if staleAfterSpec != "" {
-		if d, derr := time.ParseDuration(staleAfterSpec); derr == nil {
-			staleAfter = d
-		}
-	}
 
 	rows, qerr := s.DB().Query(`SELECT resource_type, COALESCE(total_count, 0), last_synced_at FROM sync_state ORDER BY resource_type`)
 	if qerr != nil {
-		// sync_state may not exist on a fresh DB that has migrated but not
-		// yet had any sync runs — treat as unknown rather than error.
 		report["status"] = "unknown"
 		report["hint"] = "No sync state recorded; run 'autodev-inventory-pp-cli sync' to populate."
 		return report
@@ -382,7 +318,6 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 
 	var resources []map[string]any
 	fresh := true
-	haveAny := false
 	oldest := time.Duration(0)
 	for rows.Next() {
 		var rtype string
@@ -393,7 +328,6 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 		}
 		r := map[string]any{"type": rtype, "rows": count}
 		if lastSynced.Valid {
-			haveAny = true
 			r["last_synced_at"] = lastSynced.Time.UTC().Format(time.RFC3339)
 			age := time.Since(lastSynced.Time)
 			r["staleness"] = age.Round(time.Minute).String()
@@ -413,7 +347,7 @@ func collectCacheReport(ctx context.Context, staleAfterSpec string) map[string]a
 	report["stale_after"] = staleAfter.String()
 
 	switch {
-	case !haveAny && len(resources) == 0:
+	case len(resources) == 0:
 		report["status"] = "unknown"
 		report["hint"] = "sync_state is empty; run 'autodev-inventory-pp-cli sync' to hydrate."
 	case fresh:

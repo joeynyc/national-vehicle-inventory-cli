@@ -72,7 +72,7 @@ func TestSetTokenDoesNotPersistEnvToken(t *testing.T) {
 	}
 }
 
-func TestSaveRepairsLoosePermissionsAndDoctorFlagsThem(t *testing.T) {
+func TestSaveRepairsLoosePermissions(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.WriteFile(cfgPath, []byte("base_url = \"https://api.auto.dev\"\naccess_token = \"x\"\n"), 0o644); err != nil {
 		t.Fatalf("seed: %v", err)
@@ -84,7 +84,7 @@ func TestSaveRepairsLoosePermissionsAndDoctorFlagsThem(t *testing.T) {
 	if issue := cfg.FilePermissionIssue(); !strings.Contains(issue, "0644") {
 		t.Fatalf("expected permission issue for 0644, got %q", issue)
 	}
-	if err := cfg.SaveTokens("", "", "y", "", cfg.TokenExpiry); err != nil {
+	if err := cfg.SaveToken("y"); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	fi, _ := os.Stat(cfgPath)

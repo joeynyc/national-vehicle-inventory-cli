@@ -6,13 +6,13 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"autodev-inventory-pp-cli/internal/client"
 	"autodev-inventory-pp-cli/internal/store"
@@ -25,16 +25,16 @@ func isNetworkError(err error) bool {
 		return false
 	}
 	var urlErr *url.Error
-	if As(err, &urlErr) {
+	if errors.As(err, &urlErr) {
 		// url.Error wraps the underlying network error
 		err = urlErr.Err
 	}
 	var netErr *net.OpError
-	if As(err, &netErr) {
+	if errors.As(err, &netErr) {
 		return true
 	}
 	var dnsErr *net.DNSError
-	if As(err, &dnsErr) {
+	if errors.As(err, &dnsErr) {
 		return true
 	}
 	// Check for common network error strings
@@ -48,15 +48,14 @@ func isNetworkError(err error) bool {
 
 // openStoreForRead opens the local SQLite store for reading.
 // Returns nil, nil if the database file does not exist (no sync has been run).
-func openStoreForRead(ctx context.Context, cliName string) (*store.Store, error) {
-	dbPath := defaultDBPath(cliName)
+func openStoreForRead(ctx context.Context) (*store.Store, error) {
+	dbPath := defaultDBPath()
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		return nil, nil
 	}
 	return store.OpenWithContext(ctx, dbPath)
 }
 
-// localProvenance builds a DataProvenance for local data reads.
 func localProvenance(db *store.Store, resourceType, reason string) DataProvenance {
 	prov := DataProvenance{
 		Source:       "local",
@@ -70,33 +69,13 @@ func localProvenance(db *store.Store, resourceType, reason string) DataProvenanc
 	return prov
 }
 
-func attachFreshness(prov DataProvenance, flags *rootFlags) DataProvenance {
-	if flags != nil {
-		prov.Freshness = flags.freshnessMeta
-	}
-	return prov
-}
-
 // resolveRead dispatches a GET request to either the live API or local store
 // based on the --data-source flag. Returns the response data and provenance metadata.
-//
-// Parameters:
-//   - c: the HTTP client for live API calls
-//   - flags: root flags containing dataSource setting
-//   - resourceType: the store resource type name (e.g., "links", "domains")
-//   - isList: true for list endpoints, false for get-by-ID endpoints
-//   - path: the API path (e.g., "/links" or "/links/abc123")
-//   - params: query parameters for the API call
-//   - headers: per-endpoint required headers (e.g. cal-api-version, Stripe-Version)
-//     baked in by the command template at codegen time. Pass nil when the endpoint
-//     declares no per-endpoint header overrides. Without this parameter, store-backed
-//     reads on per-endpoint-versioned APIs silently get the wrong response shape
-//     (cal-com retro #334 F1).
 func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, isList bool, path string, params map[string]string, headers map[string]string) (json.RawMessage, DataProvenance, error) {
 	switch flags.dataSource {
 	case "local":
 		data, prov, err := resolveLocal(ctx, resourceType, isList, path, params, "user_requested")
-		return data, attachFreshness(prov, flags), err
+		return data, prov, err
 
 	case "live":
 		data, err := c.GetWithHeaders(path, params, headers)
@@ -108,7 +87,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		if !flags.dryRun {
 			writeThroughCache(ctx, resourceType, data)
 		}
-		return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
+		return data, DataProvenance{Source: "live"}, nil
 
 	default: // "auto"
 		data, err := c.GetWithHeaders(path, params, headers)
@@ -119,7 +98,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 			if !flags.dryRun {
 				writeThroughCache(ctx, resourceType, data)
 			}
-			return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
+			return data, DataProvenance{Source: "live"}, nil
 		}
 		if !isNetworkError(err) {
 			// HTTP 4xx/5xx errors propagate — not a fallback case
@@ -130,14 +109,14 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 		if fallbackErr != nil {
 			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
 		}
-		return fallbackData, attachFreshness(fallbackProv, flags), nil
+		return fallbackData, fallbackProv, nil
 	}
 }
 
 // resolvePaginatedRead dispatches a paginated GET request to either the live API
 // or local store. The headers argument carries per-endpoint required headers;
 // pass nil when the endpoint declares no overrides.
-func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam, nextCursorPath, hasMoreField string) (json.RawMessage, DataProvenance, error) {
+func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam string) (json.RawMessage, DataProvenance, error) {
 	localParams := params
 	if fetchAll {
 		localParams = maps.Clone(params)
@@ -146,11 +125,10 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 	}
 	switch flags.dataSource {
 	case "local":
-		data, prov, err := resolveLocal(ctx, resourceType, true, path, localParams, "user_requested")
-		return data, attachFreshness(prov, flags), err
+		return resolveLocal(ctx, resourceType, true, path, localParams, "user_requested")
 
 	case "live":
-		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam, nextCursorPath, hasMoreField)
+		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam)
 		if err != nil {
 			return nil, DataProvenance{}, err
 		}
@@ -158,17 +136,17 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		if !flags.dryRun {
 			writeThroughCache(ctx, resourceType, data)
 		}
-		return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
+		return data, DataProvenance{Source: "live"}, nil
 
 	default: // "auto"
-		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam, nextCursorPath, hasMoreField)
+		data, err := paginatedGet(c, path, params, headers, fetchAll, cursorParam)
 		if err == nil {
 			// PATCH (domain-commands-autodev): never cache a dry-run (synthetic
 			// {"dry_run":true} response has no VIN to extract).
 			if !flags.dryRun {
 				writeThroughCache(ctx, resourceType, data)
 			}
-			return data, attachFreshness(DataProvenance{Source: "live"}, flags), nil
+			return data, DataProvenance{Source: "live"}, nil
 		}
 		if !isNetworkError(err) {
 			return nil, DataProvenance{}, err
@@ -177,7 +155,7 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 		if fallbackErr != nil {
 			return nil, DataProvenance{}, fmt.Errorf("API unreachable, and the local cache cannot answer: %v\n\nOriginal error: %w", fallbackErr, err)
 		}
-		return fallbackData, attachFreshness(fallbackProv, flags), nil
+		return fallbackData, fallbackProv, nil
 	}
 }
 
@@ -185,7 +163,7 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 // FTS search covers everything the user has looked up — not just explicit syncs.
 // Best-effort: failures are silently ignored (the live result already succeeded).
 func writeThroughCache(ctx context.Context, resourceType string, data json.RawMessage) {
-	db, err := store.OpenWithContext(ctx, defaultDBPath("autodev-inventory-pp-cli"))
+	db, err := store.OpenWithContext(ctx, defaultDBPath())
 	if err != nil {
 		return
 	}
@@ -195,59 +173,14 @@ func writeThroughCache(ctx context.Context, resourceType string, data json.RawMe
 	// and the typed table + price-history snapshots only populate through the
 	// UpsertBatch path (resourceIDFieldOverrides + upsertListingsTx). Route
 	// listings there so a live search/get-by-vin makes `vin`, `dealers`, and
-	// `history` work without a separate `sync`. The generic id-based path
-	// below would silently store nothing.
-	if resourceType == "listings" {
-		body := extractResponseData(data)
-		var arr []json.RawMessage
-		if json.Unmarshal(body, &arr) != nil {
-			arr = []json.RawMessage{body} // single listing (get-by-vin)
-		}
-		if len(arr) > 0 {
-			_, _, _ = db.UpsertBatch("listings", arr)
-		}
-		return
+	// `history` work without a separate `sync`.
+	body := extractResponseData(data)
+	var arr []json.RawMessage
+	if json.Unmarshal(body, &arr) != nil {
+		arr = []json.RawMessage{body} // single listing (get-by-vin)
 	}
-
-	// Collect items to upsert from various response shapes
-	var items []json.RawMessage
-
-	// Try direct array first
-	if json.Unmarshal(data, &items) != nil || len(items) == 0 {
-		items = nil
-		// Try object — check for common envelope patterns (results, data, items)
-		var envelope map[string]json.RawMessage
-		if json.Unmarshal(data, &envelope) == nil {
-			for _, key := range []string{"results", "data", "items"} {
-				if raw, ok := envelope[key]; ok {
-					var arr []json.RawMessage
-					if json.Unmarshal(raw, &arr) == nil && len(arr) > 0 {
-						items = arr
-						break
-					}
-				}
-			}
-			// Single object with an id field (e.g., detail response)
-			if items == nil {
-				if idRaw, ok := envelope["id"]; ok {
-					id := strings.Trim(string(idRaw), "\"")
-					_ = db.Upsert(resourceType, id, data)
-					return
-				}
-			}
-		}
-	}
-
-	// Upsert each item individually
-	for _, item := range items {
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(item, &obj) != nil {
-			continue
-		}
-		if idRaw, ok := obj["id"]; ok {
-			id := strings.Trim(string(idRaw), "\"")
-			_ = db.Upsert(resourceType, id, item)
-		}
+	if len(arr) > 0 {
+		_, _, _ = db.UpsertBatch(resourceType, arr)
 	}
 }
 
@@ -255,7 +188,7 @@ func writeThroughCache(ctx context.Context, resourceType string, data json.RawMe
 // (serious-bug-fixes): list reads apply the same filters, sort and paging the
 // API would, and fail rather than ignore one that cannot be applied offline.
 func resolveLocal(ctx context.Context, resourceType string, isList bool, path string, params map[string]string, reason string) (json.RawMessage, DataProvenance, error) {
-	db, err := openStoreForRead(ctx, "autodev-inventory-pp-cli")
+	db, err := openStoreForRead(ctx)
 	if err != nil {
 		return nil, DataProvenance{}, fmt.Errorf("opening local database: %w\nRun 'autodev-inventory-pp-cli sync' first.", err)
 	}
@@ -309,6 +242,3 @@ func resolveLocal(ctx context.Context, resourceType string, isList bool, path st
 	}
 	return item, prov, nil
 }
-
-// Ensure time import is used (compilation guard).
-var _ = time.Now

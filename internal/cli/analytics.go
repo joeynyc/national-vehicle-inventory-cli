@@ -38,7 +38,7 @@ Data must be synced first with the sync command.`,
 			// Not os.Stdout: --deliver captures what goes through the command.
 			out := cmd.OutOrStdout()
 			if dbPath == "" {
-				dbPath = defaultDBPath("autodev-inventory-pp-cli")
+				dbPath = defaultDBPath()
 			}
 
 			db, err := store.OpenWithContext(cmd.Context(), dbPath)

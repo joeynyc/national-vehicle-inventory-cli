@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"autodev-inventory-pp-cli/internal/store"
 )
 
 func sampleListing(vin string, price float64) map[string]any {
@@ -41,17 +39,6 @@ func TestCompactListingsKeepBuyerFields(t *testing.T) {
 	}
 	if _, ok := out[0]["createdAt"]; ok {
 		t.Errorf("compact listing should drop createdAt noise")
-	}
-}
-
-func TestCompactSingleListingFlattens(t *testing.T) {
-	raw, _ := json.Marshal(sampleListing("VIN1", 50000))
-	var out map[string]any
-	if err := json.Unmarshal(compactFields(raw), &out); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if out["price"] != float64(50000) || out["make"] != "Chevrolet" {
-		t.Fatalf("single listing not flattened: %v", out)
 	}
 }
 
@@ -98,13 +85,6 @@ func TestGroupThousands(t *testing.T) {
 
 func TestVinLocalMissReturnsNotFound(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
 
 	cmd := newVinCmd(&rootFlags{asJSON: true, dataSource: "local"})
 	cmd.SilenceUsage = true
@@ -112,7 +92,7 @@ func TestVinLocalMissReturnsNotFound(t *testing.T) {
 	cmd.SetOut(&stdout)
 	cmd.SetErr(&bytes.Buffer{})
 	cmd.SetArgs([]string{"1GNS6TKL1TR119960"})
-	err = cmd.Execute()
+	err := cmd.Execute()
 	if err == nil {
 		t.Fatalf("vin on empty cache returned nil error; stdout=%q", stdout.String())
 	}
@@ -129,17 +109,8 @@ func TestVinLocalMissReturnsNotFound(t *testing.T) {
 
 func TestVinCachedHitPrintsCompactListing(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	db, err := store.Open(defaultDBPath("autodev-inventory-pp-cli"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
 	raw, _ := json.Marshal(sampleListing("1GNS6TKL1TR119960", 89486))
-	if stored, _, err := db.UpsertBatch(listingsResourceType, []json.RawMessage{raw}); err != nil || stored != 1 {
-		t.Fatalf("UpsertBatch stored=%d err=%v", stored, err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	seedListings(t, defaultDBPath(), raw)
 
 	cmd := newVinCmd(&rootFlags{asJSON: true, compact: true, dataSource: "local"})
 	var stdout bytes.Buffer

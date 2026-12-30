@@ -24,8 +24,6 @@ import (
 	"unicode"
 )
 
-var As = errors.As
-
 // noColor is set by the --no-color flag
 var noColor bool
 
@@ -59,33 +57,17 @@ func isTerminal(w io.Writer) bool {
 	return false
 }
 
-func bold(s string) string {
+func paint(code, s string) string {
 	if !colorEnabled() {
 		return s
 	}
-	return "\033[1m" + s + "\033[0m"
+	return "\033[" + code + "m" + s + "\033[0m"
 }
 
-func green(s string) string {
-	if !colorEnabled() {
-		return s
-	}
-	return "\033[32m" + s + "\033[0m"
-}
-
-func red(s string) string {
-	if !colorEnabled() {
-		return s
-	}
-	return "\033[31m" + s + "\033[0m"
-}
-
-func yellow(s string) string {
-	if !colorEnabled() {
-		return s
-	}
-	return "\033[33m" + s + "\033[0m"
-}
+func bold(s string) string   { return paint("1", s) }
+func green(s string) string  { return paint("32", s) }
+func red(s string) string    { return paint("31", s) }
+func yellow(s string) string { return paint("33", s) }
 
 type cliError struct {
 	code int
@@ -102,35 +84,13 @@ func apiErr(err error) error       { return &cliError{code: 5, err: err} }
 func configErr(err error) error    { return &cliError{code: 10, err: err} }
 func rateLimitErr(err error) error { return &cliError{code: 7, err: err} }
 
-// dryRunOK reports whether the command should short-circuit without doing any
-// real work because --dry-run was set. The verify pipeline probes hand-written
-// commands with --dry-run; commands that put validation in cobra's `Args:` or
-// `MarkFlagRequired` cannot reach a dry-run guard inside RunE because cobra
-// runs those checks before RunE. The verify-friendly pattern for hand-written
-// commands is:
-//
-//	RunE: func(cmd *cobra.Command, args []string) error {
-//	    if len(args) == 0 {
-//	        return cmd.Help()
-//	    }
-//	    if dryRunOK(flags) {
-//	        return nil
-//	    }
-//	    // ... real work ...
-//	}
-//
-// See SKILL.md "Phase 3: Build The GOAT" for the full pattern.
-func dryRunOK(flags *rootFlags) bool {
-	return flags != nil && flags.dryRun
-}
-
 // accessWarning describes an API access-denial that sync converts into a
 // non-fatal warning. It carries enough structured data for the sync_warning
 // JSON event without parsing free-form error strings downstream.
 type accessWarning struct {
-	Status  int    // HTTP status when applicable; 0 for GraphQL field-level denials.
-	Reason  string // "forbidden" | "insufficient_access" | "unauthenticated"
-	Message string // human-readable detail (the API's body or GraphQL error message)
+	Status  int    // HTTP status
+	Reason  string // "forbidden" | "insufficient_access"
+	Message string // the API's response body
 }
 
 // accessDenialPatterns matches API error bodies that indicate the request was
@@ -175,12 +135,7 @@ func looksLikeAccessDenial(body string) bool {
 // Recognized warning shapes:
 //   - HTTP 403 (per-resource ACL rejection)
 //   - HTTP 400 + access-denial body keyword (insufficient scope, etc.)
-//   - GraphQL response carrying only access-denial extension codes
 func isSyncAccessWarning(err error) (*accessWarning, bool) {
-	if err == nil {
-		return nil, false
-	}
-
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
 		switch apiErr.StatusCode {
@@ -200,10 +155,6 @@ func isSyncAccessWarning(err error) (*accessWarning, bool) {
 func classifyAPIError(err error) error {
 	msg := err.Error()
 	switch {
-	case strings.Contains(msg, "HTTP 409"):
-		// 409 Conflict = resource already exists. For agents retrying creates, this is success.
-		fmt.Fprintln(os.Stderr, "already exists (no-op)")
-		return nil
 	case strings.Contains(msg, "HTTP 400") && cliutil.LooksLikeAuthError(msg):
 		return authErr(fmt.Errorf("%w\nhint: the API rejected the request — this usually means auth is missing or invalid."+
 			"\n      Set your API key: export AUTO_DEV_VEHICLE_TOKEN=<your-key>"+
@@ -231,17 +182,11 @@ func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	if max <= 3 {
-		return s[:max]
-	}
 	return s[:max-3] + "..."
 }
 
 func newTabWriter(w io.Writer) *tabwriter.Writer {
 	return tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-}
-func replacePathParam(path, name, value string) string {
-	return strings.ReplaceAll(path, "{"+name+"}", value)
 }
 
 // paginatedGet fetches pages and concatenates array results. The headers
@@ -250,7 +195,7 @@ func replacePathParam(path, name, value string) string {
 // endpoint has no per-endpoint header overrides.
 func paginatedGet(c interface {
 	GetWithHeaders(path string, params map[string]string, headers map[string]string) (json.RawMessage, error)
-}, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam, nextCursorPath, hasMoreField string) (json.RawMessage, error) {
+}, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam string) (json.RawMessage, error) {
 	// Clean zero-value params. PATCH (domain-commands-autodev): keep "false"
 	// so explicitly-set boolean filters (e.g. retailListing.used=false → new
 	// cars) reach the API. Callers gate booleans on Changed() so an unset
@@ -277,7 +222,6 @@ func paginatedGet(c interface {
 	// the free Auto.dev tier in one command (each page is one API call).
 	const maxAllPages = 25
 
-	// Fetch all pages
 	var allItems []json.RawMessage
 	page := 0
 	reportedTotal := -1
@@ -294,12 +238,10 @@ func paginatedGet(c interface {
 			return nil, err
 		}
 
-		// Try to extract items array
 		var items []json.RawMessage
 		if json.Unmarshal(data, &items) == nil {
 			allItems = append(allItems, items...)
 		} else {
-			// Response is an object - look for array inside
 			var obj map[string]json.RawMessage
 			itemsThisPage := 0
 			if json.Unmarshal(data, &obj) == nil {
@@ -309,37 +251,10 @@ func paginatedGet(c interface {
 						reportedTotal = total
 					}
 				}
-				// Try common data fields
-				for _, field := range []string{"data", "items", "results", "messages", "members", "values"} {
-					if arr, ok := obj[field]; ok {
-						var nested []json.RawMessage
-						if json.Unmarshal(arr, &nested) == nil {
-							allItems = append(allItems, nested...)
-							itemsThisPage = len(nested)
-							break
-						}
-					}
-				}
-
-				// Check for next cursor
-				if nextCursorPath != "" {
-					if tokenRaw, ok := obj[nextCursorPath]; ok {
-						var token string
-						if json.Unmarshal(tokenRaw, &token) == nil && token != "" {
-							clean[cursorParam] = token
-							continue
-						}
-					}
-				}
-
-				// Check has_more
-				if hasMoreField != "" {
-					if moreRaw, ok := obj[hasMoreField]; ok {
-						var more bool
-						if json.Unmarshal(moreRaw, &more) == nil && more {
-							continue
-						}
-					}
+				var nested []json.RawMessage
+				if json.Unmarshal(obj["data"], &nested) == nil {
+					allItems = append(allItems, nested...)
+					itemsThisPage = len(nested)
 				}
 
 				// PATCH (domain-commands-autodev): page-based pagination for
@@ -364,7 +279,6 @@ func paginatedGet(c interface {
 					}
 				}
 			}
-			// No more pages
 			break
 		}
 
@@ -433,9 +347,6 @@ func filterFieldsRec(data json.RawMessage, paths [][]string) json.RawMessage {
 		keepWhole := map[string]bool{}
 		subPaths := map[string][][]string{}
 		for _, p := range paths {
-			if len(p) == 0 {
-				continue
-			}
 			head := p[0]
 			if len(p) == 1 {
 				keepWhole[head] = true
@@ -478,8 +389,7 @@ func matchSelectSegment(fieldName string, keepWhole map[string]bool, subPaths ma
 	return ""
 }
 
-// camelToKebab converts "orderDate" or "orderdate" to "order-date" by splitting on
-// uppercase boundaries. For already-lowercase input, splits on known word boundaries.
+// camelToKebab converts "orderDate" to "order-date".
 func camelToKebab(s string) string {
 	var b strings.Builder
 	runes := []rune(s)
@@ -508,75 +418,43 @@ func printOutputWithFlags(w io.Writer, data json.RawMessage, flags *rootFlags) e
 	if flags.quiet {
 		return nil
 	}
-	// --csv: render as CSV
 	if flags.csv {
 		return printCSV(w, data)
 	}
 	return printOutput(w, data, flags.asJSON)
 }
 
-// extractResponseData unwraps common API response envelopes for display.
-// Many APIs return {"status":"success","data":[...]} instead of a bare array.
-// This extracts the inner data for output helpers (filterFields, compactFields,
-// printAutoTable) that expect arrays or flat objects.
-//
-// Only unwraps when a "status" field is present and indicates success — this
-// avoids false positives on APIs where "data" is a regular field (e.g., Stripe
-// returns {"data":[...],"has_more":true} where "data" is the list, not an
-// envelope wrapper).
+// extractResponseData unwraps Auto.dev's envelope for display: the listings
+// array under "data" (next to links, total, api), or the single listing.
+// Anything else passes through unchanged.
+// PATCH (domain-commands-autodev): Auto.dev envelope unwrapping.
 func extractResponseData(data json.RawMessage) json.RawMessage {
-	var envelope struct {
-		Status string          `json:"status"`
-		Data   json.RawMessage `json:"data"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(data, &obj) != nil {
 		return data
 	}
-	if envelope.Data == nil || envelope.Status == "" {
-		// No status field = not a status envelope. Auto.dev wraps the result
-		// set in a top-level object with the array under a well-known key
-		// (data/results/items) alongside metadata (links, total, facets, api,
-		// discover). Unwrap to the array so callers get the listings, not the
-		// envelope. Single objects (no array key) pass through unchanged.
-		// PATCH (domain-commands-autodev): Auto.dev envelope unwrapping.
-		var obj map[string]json.RawMessage
-		if json.Unmarshal(data, &obj) == nil {
-			for _, key := range []string{"data", "results", "items", "records"} {
-				if raw, ok := obj[key]; ok {
-					var arr []json.RawMessage
-					if json.Unmarshal(raw, &arr) == nil {
-						return raw
-					}
-				}
-			}
-			// PATCH (listing-view): GET /listings/{vin} returns the single
-			// listing as data:{...} inside the same api/links envelope. Unwrap
-			// it only when the envelope markers are present so a plain record
-			// that happens to have a "data" field passes through untouched.
-			if raw, ok := obj["data"]; ok {
-				_, hasLinks := obj["links"]
-				_, hasAPI := obj["api"]
-				var inner map[string]json.RawMessage
-				if (hasLinks || hasAPI) && json.Unmarshal(raw, &inner) == nil {
-					return raw
-				}
-			}
-		}
-		return data // not an enveloped array, might be regular "data" field
+	raw := obj["data"]
+	var arr []json.RawMessage
+	if json.Unmarshal(raw, &arr) == nil {
+		return raw
 	}
-	switch envelope.Status {
-	case "success", "ok", "OK", "Success":
-		return envelope.Data
-	default:
-		return data
+	// PATCH (listing-view): GET /listings/{vin} returns the single
+	// listing as data:{...} inside the same api/links envelope. Unwrap
+	// it only when the envelope markers are present so a plain record
+	// that happens to have a "data" field passes through untouched.
+	_, hasLinks := obj["links"]
+	_, hasAPI := obj["api"]
+	var inner map[string]json.RawMessage
+	if (hasLinks || hasAPI) && json.Unmarshal(raw, &inner) == nil {
+		return raw
 	}
+	return data
 }
 
 // compactFields keeps only the most important fields for agent consumption.
 // For arrays: allowlist of high-gravity fields (no descriptions).
 // For single objects: blocklist that strips known-verbose fields (descriptions, comments, etc.).
 func compactFields(data json.RawMessage) json.RawMessage {
-	// Try array first
 	var items []map[string]any
 	if err := json.Unmarshal(data, &items); err == nil {
 		return compactListFields(items)
@@ -604,9 +482,7 @@ func compactListFields(items []map[string]any) json.RawMessage {
 		return result
 	}
 	keepFields := map[string]bool{
-		"id": true, "name": true, "title": true, "identifier": true,
-		"status": true, "state": true, "type": true, "priority": true,
-		"url": true, "email": true, "key": true,
+		"id": true, "name": true, "state": true,
 		"created_at": true, "updated_at": true, "createdAt": true, "updatedAt": true,
 		"vin": true, // PATCH (domain-commands-autodev): listings are keyed by VIN.
 		// PATCH (listing-view): dealer rollups are location records.
@@ -635,14 +511,9 @@ func compactObjectFields(obj map[string]any) json.RawMessage {
 		result, _ := json.Marshal(compactListing(obj))
 		return result
 	}
-	stripFields := map[string]bool{
-		"description": true, "body": true, "content": true,
-		"comments": true, "attachments": true, "html": true, "markdown": true,
-	}
-
 	compact := map[string]any{}
 	for k, v := range obj {
-		if !stripFields[k] {
+		if k != "description" {
 			compact[k] = v
 		}
 	}
@@ -731,40 +602,26 @@ func printCSV(w io.Writer, data json.RawMessage) error {
 
 // printOutput auto-detects arrays and renders as tables, or prints raw JSON for objects.
 func printOutput(w io.Writer, data json.RawMessage, asJSON bool) error {
-	if !asJSON && !isTerminal(w) {
-		asJSON = true
-	}
-
-	if asJSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(data)
-	}
-
-	// Try to detect if response is an array
-	var items []map[string]any
-	if err := json.Unmarshal(data, &items); err == nil && len(items) > 0 {
-		if err := printAutoTable(w, items); err != nil {
-			return err
+	if !asJSON && isTerminal(w) {
+		var items []map[string]any
+		if err := json.Unmarshal(data, &items); err == nil && len(items) > 0 {
+			if err := printAutoTable(w, items); err != nil {
+				return err
+			}
+			// Agent-friendly: show count and suggest narrowing when results are large
+			if len(items) >= 25 {
+				fmt.Fprintf(os.Stderr, "\nShowing %d results. To narrow: add --limit, --json --select, or filter flags.\n", len(items))
+			}
+			return nil
 		}
-		// Agent-friendly: show count and suggest narrowing when results are large
-		if len(items) >= 25 {
-			fmt.Fprintf(os.Stderr, "\nShowing %d results. To narrow: add --limit, --json --select, or filter flags.\n", len(items))
+		if !json.Valid(data) {
+			fmt.Fprintln(w, string(data))
+			return nil
 		}
-		return nil
 	}
-
-	// Single object - pretty print
-	var obj map[string]any
-	if err := json.Unmarshal(data, &obj); err == nil {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(obj)
-	}
-
-	// Fallback: print raw
-	fmt.Fprintln(w, string(data))
-	return nil
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(data)
 }
 
 // levenshteinDistance computes the edit distance between two strings using a two-row DP approach.
@@ -793,14 +650,7 @@ func levenshteinDistance(a, b string) int {
 			ins := curr[j-1] + 1
 			del := prev[j] + 1
 			sub := prev[j-1] + cost
-			min := ins
-			if del < min {
-				min = del
-			}
-			if sub < min {
-				min = sub
-			}
-			curr[j] = min
+			curr[j] = min(ins, del, sub)
 		}
 		prev, curr = curr, prev
 	}
@@ -822,31 +672,10 @@ func suggestFlag(unknown string, cmd *cobra.Command) string {
 	cmd.Flags().VisitAll(func(f *pflag.Flag) {
 		check(f.Name)
 	})
-	cmd.InheritedFlags().VisitAll(func(f *pflag.Flag) {
-		check(f.Name)
-	})
 	return best
 }
 
-// wantsHumanTable returns true when output should be a human-friendly table.
-// Smart default: terminal=table, pipe=JSON.
-// - Human in terminal: isTerminal()=true → table
-// - Claude Code/Codex bash tool: stdout piped → JSON
-// - --json/--csv/--compact/--agent: machine format → JSON
-func wantsHumanTable(w io.Writer, flags *rootFlags) bool {
-	if flags.asJSON || flags.csv || flags.compact || flags.quiet || flags.plain {
-		return false
-	}
-	if flags.selectFields != "" {
-		return false
-	}
-	return isTerminal(w)
-}
-
 func printAutoTable(w io.Writer, items []map[string]any) error {
-	if len(items) == 0 {
-		return nil
-	}
 	// PATCH (listing-view): one car per line instead of nested cards.
 	if allListings(items) {
 		return printListingTable(w, items)
@@ -866,14 +695,13 @@ func printAutoTable(w io.Writer, items []map[string]any) error {
 		return printAutoCards(w, items)
 	}
 
-	headers := prioritizeHeaders(items[0])
+	headers := prioritizeFields(items[0], false)
 
 	// Limit to 6 columns max for readability
 	if len(headers) > 6 {
 		headers = headers[:6]
 	}
 
-	// Build rows
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
 		row := make([]string, len(headers))
@@ -897,16 +725,6 @@ func printAutoTable(w io.Writer, items []map[string]any) error {
 	return tw.Flush()
 }
 
-// prioritizeHeaders orders scalar fields by importance for table display.
-func prioritizeHeaders(item map[string]any) []string {
-	return prioritizeFields(item, false)
-}
-
-// prioritizeAllHeaders orders all fields (including arrays) by importance for card display.
-func prioritizeAllHeaders(item map[string]any) []string {
-	return prioritizeFields(item, true)
-}
-
 // prioritizeFields orders fields by importance: identity → temporal → status → other.
 // When includeComplex is true, arrays and objects are included (for card layout).
 //
@@ -920,10 +738,6 @@ func prioritizeFields(item map[string]any, includeComplex bool) []string {
 	// "BuildingName" → last segment "name" → tier 0... but we want to avoid this.
 	// Solution: exact match on the full lowered name OR suffix segment match,
 	// with a penalty for compound names that have a non-identity prefix.
-	type pattern struct {
-		word string
-		tier int
-	}
 	// Exact matches (full field name, case-insensitive) — highest confidence
 	exactMatches := map[string]int{
 		"id": 0, "name": 0, "title": 0, "slug": 0, "key": 0,
@@ -1018,20 +832,13 @@ func prioritizeFields(item map[string]any, includeComplex bool) []string {
 func splitCamelCase(s string) []string {
 	var segments []string
 	var current strings.Builder
-	runes := []rune(s)
-	for i, r := range runes {
+	for _, r := range s {
 		if r == '_' || r == '-' {
 			if current.Len() > 0 {
 				segments = append(segments, current.String())
 				current.Reset()
 			}
 			continue
-		}
-		if i > 0 && unicode.IsUpper(r) && unicode.IsLower(runes[i-1]) {
-			if current.Len() > 0 {
-				segments = append(segments, current.String())
-				current.Reset()
-			}
 		}
 		current.WriteRune(unicode.ToLower(r))
 	}
@@ -1044,7 +851,7 @@ func splitCamelCase(s string) []string {
 // printAutoCards renders items as labeled cards — one block per item.
 // Used for complex responses with many fields or nested data.
 func printAutoCards(w io.Writer, items []map[string]any) error {
-	headers := prioritizeAllHeaders(items[0])
+	headers := prioritizeFields(items[0], true)
 
 	// Find the longest header for alignment (from fields we'll actually show)
 	maxLen := 0
@@ -1110,11 +917,6 @@ func formatCellValue(v any) string {
 		if len(val) == 0 {
 			return ""
 		}
-		// If array contains objects, format each as a summary line
-		if obj, isObj := val[0].(map[string]any); isObj {
-			_ = obj
-			return formatObjectArray(val)
-		}
 		// Flatten simple arrays into comma-separated string
 		parts := make([]string, 0, len(val))
 		for _, item := range val {
@@ -1132,78 +934,6 @@ func formatCellValue(v any) string {
 		b, _ := json.Marshal(val)
 		return truncate(string(b), 60)
 	}
-}
-
-// formatObjectArray renders an array of objects as multi-line summary.
-// Each object is summarized by its most descriptive fields: name/title, qty, size, price.
-func formatObjectArray(items []any) string {
-	var lines []string
-	for _, raw := range items {
-		obj, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		lines = append(lines, formatObjectSummary(obj))
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	// Multi-line: newline-prefixed so the card renderer can indent
-	return "\n" + strings.Join(lines, "\n")
-}
-
-// formatObjectSummary extracts the most useful fields from an object into a one-line summary.
-// Looks for: qty/count → name/title → size → price, in that order.
-func formatObjectSummary(obj map[string]any) string {
-	var parts []string
-
-	// Quantity
-	qty := findField(obj, "qty", "count", "quantity")
-	if qty != "" && qty != "1" && qty != "0" {
-		parts = append(parts, qty+"x")
-	} else if qty == "1" {
-		parts = append(parts, "1x")
-	}
-
-	// Name — check nested objects too (e.g., Side1.Name)
-	name := findField(obj, "name", "title", "label", "description")
-	if name == "" {
-		// Check nested objects for name
-		for _, key := range []string{"Side1", "side1", "Item", "item", "Product", "product"} {
-			if nested, ok := obj[key].(map[string]any); ok {
-				name = findField(nested, "name", "title", "label")
-				if name != "" {
-					break
-				}
-			}
-		}
-	}
-	if name != "" {
-		parts = append(parts, name)
-	}
-
-	// Size
-	size := findField(obj, "sizename", "size_name")
-	if size == "" {
-		size = findField(obj, "catname", "cat_name", "category")
-	}
-	if size != "" {
-		parts = append(parts, "—")
-		parts = append(parts, size)
-	}
-
-	// Price
-	price := findField(obj, "extprice", "price", "amount", "total")
-	if price != "" && price != "0" {
-		parts = append(parts, fmt.Sprintf("($%s)", price))
-	}
-
-	if len(parts) == 0 {
-		// Fallback: JSON summary
-		b, _ := json.Marshal(obj)
-		return truncate(string(b), 80)
-	}
-	return "    " + strings.Join(parts, " ")
 }
 
 // formatSingleObject renders a single object by its most descriptive fields.
@@ -1235,9 +965,8 @@ func findField(obj map[string]any, names ...string) string {
 type DataProvenance struct {
 	Source       string     `json:"source"`                  // "live" or "local"
 	SyncedAt     *time.Time `json:"synced_at,omitempty"`     // when local data was last synced
-	Reason       string     `json:"reason,omitempty"`        // why local was used: "user_requested", "api_unreachable", "no_search_endpoint"
+	Reason       string     `json:"reason,omitempty"`        // why local was used: "user_requested", "api_unreachable"
 	ResourceType string     `json:"resource_type,omitempty"` // which resource type was queried
-	Freshness    any        `json:"freshness,omitempty"`     // optional machine-owned freshness metadata for covered command paths
 }
 
 // printProvenance writes a one-line provenance message to stderr for TTY users.
@@ -1290,9 +1019,6 @@ func wrapWithProvenance(data json.RawMessage, prov DataProvenance) (json.RawMess
 	if prov.ResourceType != "" {
 		meta["resource_type"] = prov.ResourceType
 	}
-	if prov.Freshness != nil {
-		meta["freshness"] = prov.Freshness
-	}
 	var results any = json.RawMessage(data)
 	if !json.Valid(data) {
 		results = string(data)
@@ -1305,7 +1031,7 @@ func wrapWithProvenance(data json.RawMessage, prov DataProvenance) (json.RawMess
 }
 
 // defaultDBPath returns the canonical path for the local SQLite database.
-func defaultDBPath(name string) string {
+func defaultDBPath() string {
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share", name, "data.db")
+	return filepath.Join(home, ".local", "share", "autodev-inventory-pp-cli", "data.db")
 }
