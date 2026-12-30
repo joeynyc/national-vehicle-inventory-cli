@@ -18,7 +18,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "1.1.0"
+var version = "1.1.1"
 
 type rootFlags struct {
 	asJSON       bool
@@ -194,7 +194,8 @@ func (f *rootFlags) newClient() (*client.Client, error) {
 	}
 	c := client.New(cfg, f.timeout, f.rateLimit)
 	c.DryRun = f.dryRun
-	c.NoCache = f.noCache
+	// PATCH (v1-1-1-fixes): live means a real API call, not a recent answer.
+	c.NoCache = f.noCache || f.dataSource == "live"
 	MeterAPICalls(c, cfg)
 	return c, nil
 }

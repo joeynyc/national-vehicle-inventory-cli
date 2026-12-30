@@ -7,7 +7,9 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"autodev-inventory-pp-cli/internal/store"
@@ -47,6 +49,11 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				return usageErr(fmt.Errorf("unsupported --format %q: must be jsonl or json", format))
 			}
 
+			if outputFile != "" {
+				if err := refuseDatabaseFile(outputFile); err != nil {
+					return usageErr(err)
+				}
+			}
 			if dbPath == "" {
 				dbPath = defaultDBPath()
 			}
@@ -55,18 +62,6 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				return fmt.Errorf("opening local database: %w\nRun 'autodev-inventory-pp-cli sync' first", err)
 			}
 			defer db.Close()
-
-			target := cmd.OutOrStdout()
-			if outputFile != "" {
-				output, err := os.Create(outputFile)
-				if err != nil {
-					return fmt.Errorf("creating output file: %w", err)
-				}
-				defer output.Close()
-				target = output
-			}
-			writer := bufio.NewWriter(target)
-			defer writer.Flush()
 
 			var items []json.RawMessage
 			if len(args) == 2 {
@@ -88,18 +83,14 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 				}
 			}
 
-			switch format {
-			case "jsonl":
-				for _, item := range items {
-					fmt.Fprintln(writer, string(item))
-				}
-				if outputFile != "" {
-					fmt.Fprintf(cmd.ErrOrStderr(), "Exported %d records to %s\n", len(items), outputFile)
-				}
-			case "json":
-				enc := json.NewEncoder(writer)
-				enc.SetIndent("", "  ")
-				return enc.Encode(items)
+			if outputFile == "" {
+				return writeExport(cmd.OutOrStdout(), items, format)
+			}
+			if err := writeExportFile(outputFile, items, format); err != nil {
+				return fmt.Errorf("writing %s: %w", outputFile, err)
+			}
+			if format == "jsonl" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Exported %d records to %s\n", len(items), outputFile)
 			}
 			return nil
 		},
@@ -111,4 +102,64 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 
 	return cmd
+}
+
+// writeExportFile writes beside path and then replaces it, so a failure such
+// as a full disk leaves an earlier export alone. PATCH (v1-1-1-fixes).
+func writeExportFile(path string, items []json.RawMessage, format string) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // replace the file, not the link to it
+	}
+	existing, statErr := os.Stat(path)
+	special := statErr == nil && !existing.Mode().IsRegular() // a pipe or device
+	target, mode := path, os.O_WRONLY
+	perm := os.FileMode(0o666) // the umask applies, as with os.Create
+	if statErr == nil {
+		perm = existing.Mode().Perm() // never looser than the file it replaces
+	}
+	if !special {
+		target, mode = fmt.Sprintf("%s.%d.tmp", path, os.Getpid()), os.O_WRONLY|os.O_CREATE|os.O_EXCL
+	}
+	output, err := os.OpenFile(target, mode, perm)
+	if err != nil {
+		return err
+	}
+	err = writeExport(output, items, format)
+	if closeErr := output.Close(); err == nil {
+		err = closeErr
+	}
+	if special {
+		return err
+	}
+	if err == nil && statErr == nil {
+		err = os.Chmod(target, perm) // restore what the umask removed
+	}
+	if err == nil {
+		err = os.Rename(target, path)
+	}
+	if err != nil {
+		_ = os.Remove(target)
+	}
+	return err
+}
+
+func writeExport(w io.Writer, items []json.RawMessage, format string) error {
+	writer := bufio.NewWriter(w)
+	enc := json.NewEncoder(writer)
+	if format == "json" {
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(items); err != nil {
+			return err
+		}
+		return writer.Flush()
+	}
+	// The encoder drops line breaks inside a cached listing, so each one stays
+	// on its own line. PATCH (v1-1-1-fixes).
+	enc.SetEscapeHTML(false)
+	for _, item := range items {
+		if err := enc.Encode(item); err != nil {
+			return err
+		}
+	}
+	return writer.Flush()
 }
