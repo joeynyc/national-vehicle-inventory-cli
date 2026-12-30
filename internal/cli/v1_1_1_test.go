@@ -7,20 +7,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
 const testVIN = "1GNS6TKL1TR119960"
 
-// startPriceAPI serves one car at *price, alone or as a one-page search, and
-// counts requests.
-func startPriceAPI(t *testing.T, price *float64) *int {
+// startPriceAPI serves one car at the current price, alone or as a one-page
+// search, and counts requests.
+func startPriceAPI(t *testing.T) (price, calls *atomic.Int64) {
 	t.Helper()
 	startFakeAPI(t, &fakeAPI{})
-	calls := 0
+	price, calls = new(atomic.Int64), new(atomic.Int64)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
-		var data any = sampleListing(testVIN, *price)
+		calls.Add(1)
+		var data any = sampleListing(testVIN, float64(price.Load()))
 		if r.URL.Path == "/listings" {
 			data = []any{data}
 		}
@@ -28,7 +29,7 @@ func startPriceAPI(t *testing.T, price *float64) *int {
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("AUTODEV_INVENTORY_BASE_URL", srv.URL)
-	return &calls
+	return price, calls
 }
 
 func mustRun(t *testing.T, args ...string) string {
@@ -46,32 +47,54 @@ func TestReusedResponsesNeverReplaceNewerPrices(t *testing.T) {
 		{"listings", "search-vehicle", "--vehicle-make", "Chevrolet"},
 		{"listings", "search-vehicle", "--vehicle-make", "Chevrolet", "--all"},
 	} {
-		price := 50000.0
-		calls := startPriceAPI(t, &price)
+		price, calls := startPriceAPI(t)
+		price.Store(50000)
 		mustRun(t, read...)
-		price = 40000
+		price.Store(40000)
 		mustRun(t, "sync", "--full")
 
 		// Within five minutes the default mode may reuse the earlier answer,
 		// but it must not save it over the synced price.
-		before := *calls
+		before := calls.Load()
 		mustRun(t, read...)
-		if *calls != before {
+		if calls.Load() != before {
 			t.Fatalf("%v: expected the earlier response to be reused", read)
 		}
 		if got := mustRun(t, "vin", testVIN, "--data-source", "local"); !strings.Contains(got, "40000") {
 			t.Errorf("%v put an old price back: %s", read, got)
 		}
 
-		if got := mustRun(t, append(read, "--data-source", "live")...); !strings.Contains(got, "40000") || *calls != before+1 {
+		if got := mustRun(t, append(read, "--data-source", "live")...); !strings.Contains(got, "40000") || calls.Load() != before+1 {
 			t.Errorf("%v --data-source live reused an old response: %s", read, got)
 		}
 	}
 }
 
+func TestInterruptedAllIsNotReportedAsComplete(t *testing.T) {
+	startFakeAPI(t, &fakeAPI{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			// Send later requests to a port nothing listens on.
+			http.Redirect(w, r, "http://127.0.0.1:1/", http.StatusFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []any{sampleListing(testVIN, 40000)}, "total": 2, "links": map[string]any{"next": "https://api.auto.dev/listings?page=2"},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("AUTODEV_INVENTORY_BASE_URL", srv.URL)
+
+	if out, err := runCLI(t, "listings", "search-vehicle", "--vehicle-make", "Chevrolet", "--all"); err == nil {
+		t.Fatalf("a search that lost its connection reported success: %s", out)
+	}
+	// The page that did arrive is still kept.
+	mustRun(t, "vin", testVIN, "--data-source", "local")
+}
+
 func TestLiveVinWorksWithDamagedDatabase(t *testing.T) {
-	price := 40000.0
-	startPriceAPI(t, &price)
+	price, _ := startPriceAPI(t)
+	price.Store(40000)
 	if err := os.MkdirAll(filepath.Dir(defaultDBPath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +141,35 @@ func TestExportWritesOneListingPerLine(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 
-	// A failed export leaves the previous file alone.
+	// Exporting through a link replaces the file it points to and keeps its mode.
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(out, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(out, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "export", "listings", "--output", link)
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link was replaced (err %v)", err)
+	}
+	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o640 {
+		t.Errorf("the file mode changed (err %v)", err)
+	}
+	mustRun(t, "export", "listings", "--output", os.DevNull)
+
+	// A write that fails partway leaves the previous file and nothing else.
+	if err := writeExportFile(out, []json.RawMessage{json.RawMessage(`{"vin":"X"}`), json.RawMessage(`{broken`)}, "jsonl"); err == nil {
+		t.Fatal("writing a broken listing must fail")
+	}
+	if files, _ := os.ReadDir(filepath.Dir(out)); len(files) != 1 {
+		t.Errorf("a failed export left %d files, want 1", len(files))
+	}
+
+	// So does one that fails before writing.
 	if _, err := runCLI(t, "export", "listings", "MISSING", "--output", out); err == nil {
 		t.Fatal("exporting a missing VIN must fail")
 	}

@@ -71,7 +71,7 @@ func localProvenance(db *store.Store, resourceType, reason string) DataProvenanc
 // resolveRead dispatches a GET request to either the live API or local store
 // based on the --data-source flag. Returns the response data and provenance metadata.
 func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, isList bool, path string, params map[string]string, headers map[string]string) (json.RawMessage, DataProvenance, error) {
-	saveFetched(ctx, c, resourceType)
+	defer saveFetched(ctx, c, resourceType)()
 	switch flags.dataSource {
 	case "local":
 		data, prov, err := resolveLocal(ctx, resourceType, isList, false, path, params, "user_requested")
@@ -106,7 +106,7 @@ func resolveRead(ctx context.Context, c *client.Client, flags *rootFlags, resour
 // or local store. The headers argument carries per-endpoint required headers;
 // pass nil when the endpoint declares no overrides.
 func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlags, resourceType string, path string, params map[string]string, headers map[string]string, fetchAll bool, cursorParam string) (json.RawMessage, DataProvenance, error) {
-	saveFetched(ctx, c, resourceType)
+	defer saveFetched(ctx, c, resourceType)()
 	switch flags.dataSource {
 	case "local":
 		return resolveLocal(ctx, resourceType, true, fetchAll, path, params, "user_requested")
@@ -134,11 +134,19 @@ func resolvePaginatedRead(ctx context.Context, c *client.Client, flags *rootFlag
 	}
 }
 
-// saveFetched stores every response the client gets from the API, so a
-// quota-spending lookup also feeds vin, history and dealers.
+// saveFetched collects every response the client gets from the API and returns
+// a function that stores them, so a quota-spending lookup also feeds vin,
+// history and dealers. Store them only once the read is over: a local fallback
+// must not mistake the first pages of a failed read for a full result.
 // PATCH (v1-1-1-fixes).
-func saveFetched(ctx context.Context, c *client.Client, resourceType string) {
-	c.OnFetch = func(data json.RawMessage) { writeThroughCache(ctx, resourceType, data) }
+func saveFetched(ctx context.Context, c *client.Client, resourceType string) func() {
+	var fetched []json.RawMessage
+	c.OnFetch = func(data json.RawMessage) { fetched = append(fetched, data) }
+	return func() {
+		for _, data := range fetched {
+			writeThroughCache(ctx, resourceType, data)
+		}
+	}
 }
 
 // writeThroughCache upserts live API results into the local SQLite store so

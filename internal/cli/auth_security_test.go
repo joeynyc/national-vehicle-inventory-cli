@@ -21,6 +21,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("USERPROFILE", home) // the home directory on Windows
 	code := m.Run()
 	_ = os.RemoveAll(home)
 	os.Exit(code)

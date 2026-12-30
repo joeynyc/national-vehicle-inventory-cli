@@ -6,7 +6,7 @@ This release fixes old prices shown as live, exports that could erase your saved
 - `export --output` and `--deliver file:` refuse to write over a database. Pointing them at your saved cars used to erase them.
 - `export` puts each car on one line, and a failed export leaves your earlier file alone.
 - `vin --data-source live` works when your saved data is damaged.
-- `doctor` shows a warning when other people on the computer can read your key file. It used to say OK.
+- `doctor` shows a warning when other people on the computer can read your key file. It used to say OK. This works on Mac and Linux. On Windows it cannot check, so it no longer reports a problem there.
 - For developers: tests ignore your real API key. A failing test could print it.
 
 ## Updating from v1.0.0

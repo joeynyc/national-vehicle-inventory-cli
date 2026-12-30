@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"autodev-inventory-pp-cli/internal/store"
@@ -85,16 +86,7 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 			if outputFile == "" {
 				return writeExport(cmd.OutOrStdout(), items, format)
 			}
-			// Created only now, so a failed read leaves an earlier export alone.
-			output, err := os.Create(outputFile)
-			if err != nil {
-				return fmt.Errorf("creating output file: %w", err)
-			}
-			err = writeExport(output, items, format)
-			if closeErr := output.Close(); err == nil {
-				err = closeErr
-			}
-			if err != nil {
+			if err := writeExportFile(outputFile, items, format); err != nil {
 				return fmt.Errorf("writing %s: %w", outputFile, err)
 			}
 			if format == "jsonl" {
@@ -110,6 +102,41 @@ Run sync first. JSONL emits one listing per line; JSON emits an array.`,
 	cmd.Flags().StringVar(&dbPath, "db", "", "Database path (default: ~/.local/share/autodev-inventory-pp-cli/data.db)")
 
 	return cmd
+}
+
+// writeExportFile writes beside path and then replaces it, so a failure such
+// as a full disk leaves an earlier export alone. PATCH (v1-1-1-fixes).
+func writeExportFile(path string, items []json.RawMessage, format string) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real // replace the file, not the link to it
+	}
+	existing, statErr := os.Stat(path)
+	special := statErr == nil && !existing.Mode().IsRegular() // a pipe or device
+	target, mode := path, os.O_WRONLY
+	if !special {
+		target, mode = fmt.Sprintf("%s.%d.tmp", path, os.Getpid()), os.O_WRONLY|os.O_CREATE|os.O_EXCL
+	}
+	output, err := os.OpenFile(target, mode, 0o666) // the umask applies, as with os.Create
+	if err != nil {
+		return err
+	}
+	err = writeExport(output, items, format)
+	if closeErr := output.Close(); err == nil {
+		err = closeErr
+	}
+	if special {
+		return err
+	}
+	if err == nil && statErr == nil {
+		err = os.Chmod(target, existing.Mode().Perm())
+	}
+	if err == nil {
+		err = os.Rename(target, path)
+	}
+	if err != nil {
+		_ = os.Remove(target)
+	}
+	return err
 }
 
 func writeExport(w io.Writer, items []json.RawMessage, format string) error {
